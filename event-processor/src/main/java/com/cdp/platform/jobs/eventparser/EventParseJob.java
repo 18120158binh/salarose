@@ -1,6 +1,5 @@
 package com.cdp.platform.jobs.eventparser;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -45,6 +44,8 @@ import com.cdp.platform.shared.db.repositories.IdentityGraphRepository;
 import com.cdp.platform.shared.db.repositories.UserEventCatalogRepository;
 import com.cdp.platform.shared.db.sinks.JdbcSinkOptions;
 import com.cdp.platform.shared.identity.IdentifierNormalizer;
+import com.cdp.platform.shared.identity.MergeRecord;
+import com.cdp.platform.shared.identity.MergeRecordSchema;
 import com.cdp.platform.shared.models.ParsedEvent;
 import com.cdp.platform.shared.models.source.KafkaSourceConfig;
 import com.cdp.platform.shared.utils.JsonSerializationSchema;
@@ -90,11 +91,10 @@ public class EventParseJob {
         String deadLetterTopic = System
             .getenv()
             .getOrDefault("KAFKA_EVENT_DEAD_LETTER_TOPIC", "snowplow-parsed-dead-letters");
+        String mergesTopic = System.getenv().getOrDefault("KAFKA_IDENTITY_MERGES_TOPIC", "identity-merges");
         String checkpointInterval = System.getenv().getOrDefault("CHECKPOINT_INTERVAL", "30s");
         PlaceholderIds placeholderIds = PlaceholderIds.fromEnvironment();
         LegacyContextPrefix legacyPrefix = LegacyContextPrefix.fromEnvironment();
-        Duration identityRecheckInterval = TimeUtils
-            .parseDuration(System.getenv().getOrDefault("IDENTITY_RECHECK_INTERVAL", "1m"));
         int deadLetterPayloadLimit = DeadLetter.payloadLimit(System.getenv(DeadLetter.PAYLOAD_LIMIT_VARIABLE));
         JdbcExecutionOptions identityBatches = JdbcSinkOptions
             .batches(Integer.parseInt(System.getenv().getOrDefault("JDBC_BATCH_SIZE", "200")),
@@ -214,15 +214,32 @@ public class EventParseJob {
             .name("Catalog Schema Gate")
             .uid("catalog-schema-gate");
 
+        // The merges this job publishes, read back so that every stitcher subtask
+        // moves its cached roots to the winners (decision 0060). A start with no
+        // committed offset skips older merges: the graph already holds them.
+        KafkaSource<MergeRecord> mergesSource = KafkaSource
+            .<MergeRecord>builder()
+            .setBootstrapServers(sinkKafkaBrokers)
+            .setTopics(mergesTopic)
+            .setGroupId(groupId)
+            .setStartingOffsets(OffsetsInitializer.committedOffsets(OffsetResetStrategy.LATEST))
+            .setValueOnlyDeserializer(new MergeRecordSchema())
+            .setProperties(sinkSecurity.clientProperties())
+            .build();
+        DataStream<MergeRecord> mergesReadBack = env
+            .fromSource(mergesSource, WatermarkStrategy.noWatermarks(), "Identity Merges Read Back")
+            .uid("identity-merges-source");
+
         SingleOutputStreamOperator<ParsedEvent> stitchedStream = gatedStream
             .filter(IdentityStitcherFunction::hasIdentifier)
             .name("Events With An Identifier")
             .uid("events-with-identifier")
             .keyBy(IdentityStitcherFunction::keyOf)
-            .process(new IdentityStitcherFunction(databaseConfig, identityRecheckInterval))
+            .connect(mergesReadBack.broadcast(IdentityStitcherFunction.RETIRED_ROOTS))
+            .process(new IdentityStitcherFunction(databaseConfig))
             .returns(parsedType)
             .name("Identity Stitcher")
-            .uid("identity-stitcher");
+            .uid("identity-stitcher-graph");
         // An event with no identifier keeps its null canon_id and goes around the
         // stitcher, so no key collects all of them.
         DataStream<ParsedEvent> withoutIdentifier = gatedStream
@@ -267,6 +284,12 @@ public class EventParseJob {
             .attach(stitchedStream.getSideOutput(IdentityStitcherFunction.DEVICE_MAPPINGS), databaseConfig,
                 identityBatches);
 
+        stitchedStream
+            .getSideOutput(IdentityStitcherFunction.MERGES)
+            .sinkTo(mergesSink(sinkKafkaBrokers, mergesTopic, sinkSecurity))
+            .name("Identity Merges")
+            .uid("identity-merges-sink");
+
         return env;
     }
 
@@ -280,6 +303,22 @@ public class EventParseJob {
                 .<DeadLetter>builder()
                 .setTopic(topic)
                 .setValueSerializationSchema(new JsonSerializationSchema<>(DeadLetter.class))
+                .build())
+            .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
+            .build();
+    }
+
+    /** At least once, keyed by the retired {@code canon_id} (IMG-FR-01). */
+    private static KafkaSink<MergeRecord> mergesSink(String brokers, String topic, KafkaSecurityConfig security) {
+        return KafkaSink
+            .<MergeRecord>builder()
+            .setBootstrapServers(brokers)
+            .setKafkaProducerConfig(security.clientProperties())
+            .setRecordSerializer(KafkaRecordSerializationSchema
+                .<MergeRecord>builder()
+                .setTopic(topic)
+                .setKeySerializationSchema(MergeRecordSchema::key)
+                .setValueSerializationSchema(new MergeRecordSchema())
                 .build())
             .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
             .build();

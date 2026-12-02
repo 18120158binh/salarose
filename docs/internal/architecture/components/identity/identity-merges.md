@@ -3,7 +3,7 @@ title: Identity merges
 slug: identity-merges
 purpose: When a merge retires a canon_id, move every job's state under it onto the winner, so that jobs count one person once and the person passes each journey node once.
 status: accepted
-implementation: planned
+implementation: partial
 area: event-processor
 tags: [identity, merge, state, journeys, metrics]
 created: 2026-10-21
