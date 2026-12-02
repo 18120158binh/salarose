@@ -10,7 +10,7 @@ superseded_by: []
 
 # 0060. Store the identity graph in Postgres and cache it in the stitcher
 
-> Accepted by the owner on 2026-12-02 as written.
+> Accepted by the owner on 2026-12-02 as written. The owner decision on phone numbers in [Context](#context) was given to the lead and is confirmed by this acceptance.
 
 ## Context
 
@@ -33,7 +33,7 @@ Five questions decide the storage. They follow, each with its options and one re
 
 ## Decision
 
-Accepted by the owner on 2026-12-02 as written.
+Decision:
 
 1. **Postgres holds the graph.** The tables below are the authority. The stitcher's keyed state caches a device's set, and it is no longer the source of truth.
 2. **Three tables.** `identity_identifiers` maps each identifier to its set, `identity_sets` holds one row per root, live or retired, and `identity_merges` holds the merge records. They replace `identity_graph`.
