@@ -32,6 +32,16 @@ spec:
       # (db-migrate.yaml), which connects as cdp, so cdp owns them.
       postInitApplicationSQL:
         - ALTER ROLE cdp WITH REPLICATION
+  managed:
+    roles:
+      # The data ingestion service (decision 0057). Its grants come from the migration V0009, which fails until
+      # this role exists, so the secret must exist before the first sync that carries both: its password comes from
+      # the basic-auth secret cdp-pg-ingest, which the bootstrap creates (docs/internal/operations/configuration.md).
+      - name: ingest
+        ensure: present
+        login: true
+        passwordSecret:
+          name: cdp-pg-ingest
   # CloudNativePG prepends its default queries when they are missing. Listing them first keeps git equal to the live spec.
   monitoring:
     customQueriesConfigMap:

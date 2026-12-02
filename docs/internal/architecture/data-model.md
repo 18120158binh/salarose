@@ -134,6 +134,8 @@ A deployed database gets its schema from the Job `db-migrate`, which runs every 
 
 `cdp` owns every table, view, sequence, function, and publication in `public`. A run fails, and names the object, when another role owns one, for example a table created by hand as `postgres`.
 
+The role `ingest`, which the data ingestion service connects as ([decision 0057](decisions/0057-run-the-data-ingestion-api-as-its-own-service.md)), owns nothing. It may read `ingestion_source_keys`, `user_events`, `import_source_scopes`, `import_record_types`, and `import_record_type_versions`, and read, insert, and update `import_runs`. CloudNativePG creates the role from the cluster's managed roles, and a migration grants the privileges.
+
 Locally, `pnpm db:reset` runs `infra/local/init-db.sh`, which applies `schema.sql`, not the migrations. `schema.sql` drops the tables listed at its top and then creates every table with `CREATE TABLE IF NOT EXISTS`. `user_metric_definitions` and `user_metrics` are not dropped, so on an existing database `db:reset` does not change their columns. Drop them first when the schema changes. `schema.sql` also drops the input table `user_events_log` and the functions of the old Postgres journey engine, a `user_metrics` table that still has the occurrence arrays of the old series model, and `max_retention_value` from `user_metric_definitions`. Dropping `user_campaign_state_transitions` also drops the `campaign_node_stats` view. `schema.sql` then drops the `campaign_node_stats` table and its trigger function that databases created before the view still hold, and creates the view again. None of these upgrade steps is in the migrations, because no database the migrations reach holds those old objects.
 
 ## Seed data

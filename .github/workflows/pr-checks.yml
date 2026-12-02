@@ -24,6 +24,7 @@ jobs:
     outputs:
       event-processor: ${{ steps.filter.outputs.event-processor }}
       studio: ${{ steps.filter.outputs.studio }}
+      ingest: ${{ steps.filter.outputs.ingest }}
       pull-request-tool: ${{ steps.filter.outputs.pull-request-tool }}
       deploy-tool: ${{ steps.filter.outputs.deploy-tool }}
       simulator: ${{ steps.filter.outputs.simulator }}
@@ -50,6 +51,13 @@ jobs:
               - 'shared/**'
               - 'infra/db/**'
               - 'test-fixtures/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.github/workflows/pr-checks.yml'
+            ingest:
+              - 'ingest/**'
+              - 'shared/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
@@ -181,6 +189,25 @@ jobs:
       - run: pnpm studio:build
         env:
           NEXT_TELEMETRY_DISABLED: '1'
+
+  # The data ingestion service (decision 0057), with the pnpm and Node its Dockerfile builds with.
+  ingest:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.ingest == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter ingest...
+      - run: pnpm --filter ingest typecheck
+      - run: pnpm --filter ingest test
+      - run: pnpm --filter ingest build
 
   pull-request-tool:
     needs: changes

@@ -629,3 +629,18 @@ CREATE publication metric_defs_pub FOR TABLE user_metric_definitions, cdc_heartb
 CREATE publication user_events_pub FOR TABLE user_events, cdc_heartbeat;
 CREATE publication user_event_fields_pub FOR TABLE user_event_fields, cdc_heartbeat;
 CREATE publication segments_pub FOR TABLE segments, cdc_heartbeat;
+
+-- The data ingestion service connects as ingest (decision 0057). It reads the source keys, the event catalog, and
+-- the import scopes and record types, and creates and confirms import runs. On a cluster CloudNativePG creates the
+-- role before the migrations grant to it. A local or test database applies this file as a superuser, which creates
+-- it here when it is missing.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ingest') THEN
+    CREATE ROLE ingest NOLOGIN;
+  END IF;
+END
+$$;
+GRANT SELECT ON ingestion_source_keys, user_events, import_source_scopes, import_record_types,
+  import_record_type_versions TO ingest;
+GRANT SELECT, INSERT, UPDATE ON import_runs TO ingest;

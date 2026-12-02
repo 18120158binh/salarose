@@ -285,6 +285,7 @@ Argo CD does not manage these. A bootstrap script on `platform-1` creates them w
 | Secret | Namespace | Keys |
 |---|---|---|
 | `studio-env` | `cdp` | `OIDC_CLIENT_SECRET`, `SESSION_SECRET` |
+| `cdp-pg-ingest` | `cdp` | `username` (`ingest`) and `password`, the Postgres login of the data ingestion service. CloudNativePG sets the role's password from it. Generated, and kept on a rerun. |
 | `grafana-admin` | `monitoring` | `admin-user`, `admin-password` |
 | `flink-ui-auth` | `cdp` | `client-id` and `client-secret` of the `flink-ui` app client, and `cookie-secret`, the sign-in proxy's cookie secret |
 | `argocd-oidc`, `grafana-oidc`, `kafka-ui-oidc` | `argocd`, `monitoring`, `cdp` | `client-id` and `client-secret` of each tool's app client, read from Cognito on the node like `studio-env` |

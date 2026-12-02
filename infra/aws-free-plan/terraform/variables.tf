@@ -26,7 +26,7 @@ locals {
   # rename keeps the trust working and a new repo that reuses the name gets none of it.
   github_repo   = "18120158binh@55783367/salarose@1451030863"
   deploy_branch = "deploy/aws-free-plan"
-  ecr_repos     = toset(["cdp/flink-jobs", "cdp/studio"])
+  ecr_repos     = toset(["cdp/flink-jobs", "cdp/studio", "cdp/ingest"])
   studio_groups = toset(["studio-admin", "studio-editor"])
   node_managed_policies = toset([
     "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",

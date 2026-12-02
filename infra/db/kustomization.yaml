@@ -12,4 +12,5 @@ configMapGenerator:
       - migrations/V0006__segment_members.sql
       - migrations/V0007__segment_import_members.sql
       - migrations/V0008__identity_graph_tables.sql
+      - migrations/V0009__ingest_role_grants.sql
       - migrations/beforeMigrate.sql

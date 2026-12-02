@@ -1,5 +1,4 @@
-import { handleBatch } from "shared/ingestion/batchRoute";
-import { publishPersonEvents } from "shared/ingestion/businessEventProducer";
+import { handleBatch, publishPersonEvents } from "@/features/data-ingestion/model/apiServer";
 import { validatePersonEvents } from "shared/ingestion/personEvents";
 
 // Person events, which event ingestion parses and stitches like tracker hits (DIA-FR-07).

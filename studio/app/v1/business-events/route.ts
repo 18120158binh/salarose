@@ -1,5 +1,4 @@
-import { handleBatch } from "shared/ingestion/batchRoute";
-import { publishBusinessEvents } from "shared/ingestion/businessEventProducer";
+import { handleBatch, publishBusinessEvents } from "@/features/data-ingestion/model/apiServer";
 import { validateBusinessEvents } from "shared/ingestion/businessEvents";
 
 export function POST(req: Request) {

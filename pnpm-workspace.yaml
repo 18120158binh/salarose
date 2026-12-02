@@ -2,6 +2,7 @@ packages:
 
   - 'studio'
   - 'shared'
+  - 'ingest'
 allowBuilds:
   better-sqlite3: set this to true or false
   sharp: true
