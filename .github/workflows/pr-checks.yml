@@ -126,7 +126,7 @@ jobs:
         env:
           STORE_TEST_PG: localhost:5432
           STORE_TEST_PG_REQUIRED: 'true'
-          # PostgresGraphStoreTest (#181) reads its own variable; the same migrated store_main serves it.
+          # PostgresGraphStoreTest reads its own variable; the same migrated store_main serves it.
           IDENTITY_GRAPH_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/store_main?user=cdp
         run: ./event-processor/mvnw -B -f event-processor/pom.xml clean spotless:check checkstyle:check package
 

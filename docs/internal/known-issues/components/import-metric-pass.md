@@ -11,7 +11,7 @@ The pass is built: the CronJob `import-metric-pass` in `infra/k8s/apps/import-me
 
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
-| IMP-KI-01 | Risk | The pass's speed and WAL have never been measured on a Postgres | IMP-FR-05, IMP-FR-06, IMP-NFR-01, IMP-NFR-02 |
+| IMP-KI-01 | Risk | The pass's speed and WAL have never been measured on a Postgres | IMP-NFR-01, IMP-NFR-02 |
 | IMP-KI-02 | Risk | No database role keeps other writers out of `customer_attributes` | IMP-FR-15 |
 | IMP-KI-03 | Risk | A backfill holds every changed row in memory | IMP-NFR-01 |
 | IMP-KI-04 | Minor | `wal_bytes` leaves out the foreign-key trigger's and the commit's WAL | IMP-FR-14, IMP-NFR-02 |
