@@ -1,12 +1,19 @@
 package com.cdp.platform.jobs.eventparser.transforms;
 
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
 
 import org.apache.flink.api.common.functions.OpenContext;
+import org.apache.flink.metrics.Counter;
 import org.apache.flink.streaming.api.functions.ProcessFunction;
 import org.apache.flink.util.Collector;
 
 import com.cdp.platform.jobs.eventparser.transforms.DroppedEvents.Reason;
+import com.cdp.platform.shared.identity.IdentifierNormalizer;
+import com.cdp.platform.shared.identity.IdentifierNormalizer.Unfit;
+import com.cdp.platform.shared.identity.IdentifierType;
 import com.cdp.platform.shared.models.ParsedEvent;
 import com.cdp.platform.shared.utils.JacksonMapper;
 import com.cdp.platform.shared.utils.PlaceholderIds;
@@ -28,17 +35,21 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class ParseApiEvent extends ProcessFunction<String, ParsedEvent> {
 
     private final PlaceholderIds placeholderIds;
+    private final IdentifierNormalizer identifiers;
     private final int deadLetterPayloadLimit;
 
     private transient ObjectMapper mapper;
     private transient DroppedEvents droppedEvents;
+    private transient Map<IdentifierType, Counter> droppedIdentifiers;
 
     public ParseApiEvent() {
-        this(PlaceholderIds.DEFAULT, DeadLetter.DEFAULT_PAYLOAD_LIMIT);
+        this(PlaceholderIds.DEFAULT, new IdentifierNormalizer(PlaceholderIds.DEFAULT, "VN"),
+            DeadLetter.DEFAULT_PAYLOAD_LIMIT);
     }
 
-    public ParseApiEvent(PlaceholderIds placeholderIds, int deadLetterPayloadLimit) {
+    public ParseApiEvent(PlaceholderIds placeholderIds, IdentifierNormalizer identifiers, int deadLetterPayloadLimit) {
         this.placeholderIds = placeholderIds;
+        this.identifiers = identifiers;
         this.deadLetterPayloadLimit = deadLetterPayloadLimit;
     }
 
@@ -49,6 +60,15 @@ public class ParseApiEvent extends ProcessFunction<String, ParsedEvent> {
             EnumSet
                 .of(Reason.PAYLOAD_NOT_DECODED, Reason.EVENT_NOT_DECODED, Reason.INVALID_EVENT_ID,
                     Reason.NO_TIMESTAMP));
+        droppedIdentifiers = new EnumMap<>(IdentifierType.class);
+        for (IdentifierType type : List.of(IdentifierType.EMAIL, IdentifierType.PHONE)) {
+            droppedIdentifiers
+                .put(type,
+                    getRuntimeContext()
+                        .getMetricGroup()
+                        .addGroup("type", type.typeName())
+                        .counter("droppedIdentifiers"));
+        }
     }
 
     @Override
@@ -86,6 +106,11 @@ public class ParseApiEvent extends ProcessFunction<String, ParsedEvent> {
             return;
         }
 
+        // Identity stitching links email and phone once the identity graph is built.
+        // Until then they are normalized only to count the values that do not fit.
+        normalize(IdentifierType.EMAIL, text(event, "email"));
+        normalize(IdentifierType.PHONE, text(event, "phone"));
+
         String appId = placeholderIds.normalize(text(event, "app_id"));
         JsonNode eventData = hasAttributes ? attributes : null;
         // The same columns a tracker event fills from its data, so the two stay alike.
@@ -95,6 +120,11 @@ public class ParseApiEvent extends ProcessFunction<String, ParsedEvent> {
                 placeholderIds.normalize(text(event, "user_id")), null, text(eventData, "screen_location"),
                 text(eventData, "value"), null, placeholderIds.normalize(text(event, "anonymous_id")), null,
                 eventData == null ? null : eventData.toString(), null, eventId));
+    }
+
+    /** Counts a value that does not fit its type (IDN-FR-06). */
+    private void normalize(IdentifierType type, String raw) {
+        if (identifiers.normalize(type, raw) instanceof Unfit) droppedIdentifiers.get(type).inc();
     }
 
     private void drop(Context context, Reason reason, String cause, String message, String eventName) {

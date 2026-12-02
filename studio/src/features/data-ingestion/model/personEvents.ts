@@ -10,6 +10,9 @@ export interface PersonEventRecord {
   event_time: number;
   user_id: string | null;
   anonymous_id: string | null;
+  // Normalized by event ingestion, which drops and counts a value that does not fit.
+  email: string | null;
+  phone: string | null;
   app_id: string;
   attributes: Record<string, unknown> | null;
 }
@@ -52,6 +55,10 @@ function validateOne(event: unknown, catalog: ReadonlyMap<string, EventKind>, ap
   if (userId === undefined) return "user_id must be text";
   if (anonymousId === undefined) return "anonymous_id must be text";
   if (userId === null && anonymousId === null) return "user_id or anonymous_id is required";
+  const email = personId(event.email);
+  const phone = personId(event.phone);
+  if (email === undefined) return "email must be text";
+  if (phone === undefined) return "phone must be text";
   if (attributes !== undefined && attributes !== null && !isObject(attributes)) return "attributes must be a JSON object";
   if (catalog.get(eventName)?.kind === "business") {
     return `${eventName} is a business event. Post it to /v1/business-events.`;
@@ -64,6 +71,8 @@ function validateOne(event: unknown, catalog: ReadonlyMap<string, EventKind>, ap
     event_time: time,
     user_id: userId,
     anonymous_id: anonymousId,
+    email,
+    phone,
     app_id: appId,
     attributes: attributes ?? null,
   };
