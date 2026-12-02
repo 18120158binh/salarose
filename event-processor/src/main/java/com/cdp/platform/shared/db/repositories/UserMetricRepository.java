@@ -16,6 +16,7 @@ import org.apache.flink.util.TimeUtils;
 import com.cdp.platform.shared.config.DatabaseConfig;
 import com.cdp.platform.shared.db.sinks.BatchingJdbcSink;
 import com.cdp.platform.shared.db.sinks.JdbcSinkOptions;
+import com.cdp.platform.shared.models.db.RetiredCanonId;
 import com.cdp.platform.shared.models.db.UserMetric;
 import com.cdp.platform.shared.utils.JdbcUtil;
 
@@ -30,10 +31,12 @@ import static com.cdp.platform.shared.db.repositories.UserMetricsTable.UPDATED_A
 
 import com.zaxxer.hikari.HikariDataSource;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Query;
 import org.jooq.Record1;
 import org.jooq.ResultQuery;
 import org.jooq.SQLDialect;
+import org.jooq.Select;
 import org.jooq.conf.ParamType;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
@@ -164,13 +167,21 @@ public final class UserMetricRepository extends AbstractDatabaseRepository {
             .and(METRIC_ID.in(metricIds));
     }
 
+    /**
+     * Writes a series unless a merge retired its {@code canon_id}, so that a
+     * replayed or delayed mutation cannot bring back a row the retire mutation
+     * removed (IMG-FR-07). The identity graph records a merge before it publishes
+     * it, so the merge is in {@code identity_merges} before any retire mutation.
+     */
     static Query upsertQuery() {
         return DSL
             .using(SQLDialect.POSTGRES)
             .insertInto(TABLE)
             .columns(CANON_ID, METRIC_ID, SERIES_CLOCK, BUCKETS, LAST_BEHAVIOR_VERSION)
-            .values(DSL.val(null, CANON_ID), DSL.val(null, METRIC_ID), DSL.val(null, SERIES_CLOCK),
-                DSL.val(null, BUCKETS), DSL.val(null, LAST_BEHAVIOR_VERSION))
+            .select(DSL
+                .select(DSL.val(null, CANON_ID), DSL.val(null, METRIC_ID), DSL.val(null, SERIES_CLOCK),
+                    DSL.val(null, BUCKETS), DSL.val(null, LAST_BEHAVIOR_VERSION))
+                .whereNotExists(retired(DSL.val(null, CANON_ID))))
             .onConflict(CANON_ID, METRIC_ID)
             .doUpdate()
             .set(SERIES_CLOCK, DSL.excluded(SERIES_CLOCK))
@@ -180,11 +191,48 @@ public final class UserMetricRepository extends AbstractDatabaseRepository {
             .where(STORED_LAST_BEHAVIOR_VERSION.lt(DSL.excluded(LAST_BEHAVIOR_VERSION)));
     }
 
+    /**
+     * Removes every row of a retired {@code canon_id}, only once
+     * {@code identity_merges} holds its merge, so a malformed retire mutation
+     * cannot remove a live person's series. Writing it twice removes nothing more.
+     */
+    static Query deleteRetiredQuery() {
+        return DSL
+            .using(SQLDialect.POSTGRES)
+            .deleteFrom(TABLE)
+            .where(CANON_ID.eq(DSL.val(null, CANON_ID)))
+            .andExists(retired(DSL.val(null, CANON_ID)));
+    }
+
+    private static Select<?> retired(Field<String> canonId) {
+        return DSL.selectOne().from(IdentityMergesTable.TABLE).where(IdentityMergesTable.RETIRED.eq(canonId));
+    }
+
+    /**
+     * Removes the rows of each retired {@code canon_id} (IMG-FR-07), keyed by it
+     * like the upsert, so one subtask writes each person's rows.
+     */
+    public static void attachRetirements(DataStream<RetiredCanonId> retired, DatabaseConfig database) {
+        retired
+            .keyBy(RetiredCanonId::canonId, Types.STRING)
+            .sinkTo(new BatchingJdbcSink<>(deleteRetiredQuery().getSQL(ParamType.INDEXED),
+                UserMetricRepository::bindRetired, JdbcSinkOptions.batches(), JdbcSinkOptions.connection(database),
+                id -> "retired canonId=" + id.canonId(), RetiredCanonId::canonId, (earlier, later) -> earlier))
+            .name("Postgres Retired User Metric Sink")
+            .uid("postgres-retired-user-metric-sink");
+    }
+
     private static void bind(PreparedStatement statement, UserMetric metric) throws SQLException {
         statement.setString(1, metric.canonId());
         statement.setString(2, metric.metricId());
         statement.setLong(3, metric.seriesClock());
         statement.setString(4, UserMetricsTable.bucketsJson(metric.buckets()));
         statement.setLong(5, metric.lastBehaviorVersion());
+        statement.setString(6, metric.canonId());
+    }
+
+    private static void bindRetired(PreparedStatement statement, RetiredCanonId retired) throws SQLException {
+        statement.setString(1, retired.canonId());
+        statement.setString(2, retired.canonId());
     }
 }

@@ -5,6 +5,7 @@ import java.util.List;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.Schema;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -23,7 +24,16 @@ public record CustomerProfileMutationEvent(
     @JsonProperty("behaviorVersion") long behaviorVersion,
     @JsonProperty("eventId") String eventId,
     @JsonProperty("eventTime") long eventTime,
-    @JsonProperty("metrics") List<MetricSeries> metrics) {
+    @JsonProperty("metrics") List<MetricSeries> metrics,
+    @JsonProperty("kind") String kind,
+    @JsonProperty("mergeId") String mergeId,
+    @JsonProperty("winningCanonId") String winningCanonId) {
+
+    /**
+     * The kind of a mutation that removes every stored series of a retired
+     * {@code canon_id} (IMG-FR-07). A mutation without a kind carries series.
+     */
+    public static final String RETIRE = "retire";
 
     /**
      * The largest mutation the producer, the profile writer, and the topic
@@ -35,6 +45,27 @@ public record CustomerProfileMutationEvent(
 
     public CustomerProfileMutationEvent {
         metrics = metrics == null ? List.of() : List.copyOf(metrics);
+    }
+
+    /** A mutation with the series that one event changed. */
+    public CustomerProfileMutationEvent(int schemaVersion, String canonId, long behaviorVersion, String eventId,
+        long eventTime, List<MetricSeries> metrics) {
+        this(schemaVersion, canonId, behaviorVersion, eventId, eventTime, metrics, null, null, null);
+    }
+
+    /**
+     * The mutation that retires {@code retiredCanonId} into
+     * {@code winningCanonId}, keyed by the retired id.
+     */
+    public static CustomerProfileMutationEvent retire(String mergeId, String retiredCanonId,
+        String winningCanonId) {
+        return new CustomerProfileMutationEvent(1, retiredCanonId, 0L, null, 0L, List.of(), RETIRE, mergeId,
+            winningCanonId);
+    }
+
+    @JsonIgnore
+    public boolean isRetire() {
+        return RETIRE.equals(kind);
     }
 
     public static Schema schema() {

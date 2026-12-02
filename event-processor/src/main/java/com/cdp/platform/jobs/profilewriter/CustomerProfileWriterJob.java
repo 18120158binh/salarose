@@ -8,6 +8,7 @@ import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
 import org.apache.flink.streaming.api.datastream.DataStream;
+import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
 import com.cdp.platform.jobs.profilewriter.transforms.CustomerProfileMutationMapper;
@@ -67,15 +68,18 @@ public final class CustomerProfileWriterJob {
             .setProperties(properties)
             .build();
 
-        DataStream<UserMetric> metrics = environment
+        SingleOutputStreamOperator<UserMetric> metrics = environment
             .fromSource(source, WatermarkStrategy.noWatermarks(), "Customer Profile Mutations")
             .uid("customer-profile-mutations-source")
-            .flatMap(new CustomerProfileMutationMapper())
+            .process(new CustomerProfileMutationMapper())
             .returns(TypeInformation.of(UserMetric.class))
             .name("Decode User Metrics")
             .uid("decode-user-metrics");
 
         UserMetricRepository.attach(metrics, databaseConfig);
+        UserMetricRepository
+            .attachRetirements(metrics.getSideOutput(CustomerProfileMutationMapper.RETIRED),
+                databaseConfig);
 
         String membershipTopic = System
             .getenv()
