@@ -176,6 +176,10 @@ await_checkpoint() {
       grep -m1 -o "Cannot map checkpoint/savepoint state for operator [0-9a-f]*" <<<"$log" >&2
       fail "$version did not restore"
     fi
+    if grep -q "StateMigrationException" <<<"$log"; then
+      grep -m1 "StateMigrationException" <<<"$log" | cut -c1-300 >&2
+      fail "$version cannot read its state with the new serializer"
+    fi
     job=$(rest "$version" /jobs/overview 2>/dev/null \
       | json "next((j['jid'] for j in d['jobs'] if j['state'] == 'RUNNING'), '')" 2>/dev/null || true)
     if [[ -n $job ]]; then

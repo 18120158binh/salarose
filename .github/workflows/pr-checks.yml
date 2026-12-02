@@ -108,12 +108,14 @@ jobs:
       - name: Format, style, test, and package
         run: ./event-processor/mvnw -B -f event-processor/pom.xml clean spotless:check checkstyle:check package
 
-  # The jar of the image event-parse-job runs on the base branch writes a savepoint, and this
+  # For every Flink job the base branch's overlay runs, the jar of its running image writes a savepoint, and this
   # checkout's jar must restore it.
   flink-restore:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.event-processor == 'true') }}
     runs-on: ubuntu-latest
+    # About 5 minutes for five jobs. A stuck restore fails at its own timeout, well inside this.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
