@@ -61,7 +61,7 @@ pnpm --filter studio test
 
 ## 4. Build, publish, and roll out
 
-Follow the target's reference to build and publish. Before you roll any Flink job that is already running, check the age of its last completed checkpoint (REC-FR-12). Reach each JobManager's REST API, such as with `kubectl -n cdp port-forward svc/<job name>-rest <local port>:8081`, one local port per job, and run:
+Follow the target's reference to build and publish. Before you roll any Flink job that is already running, check the age of its last completed checkpoint (REC-FR-12). Reach each JobManager's REST API, such as with `kubectl -n cdp port-forward svc/<FlinkDeployment name>-rest <local port>:8081` (for example `svc/customer-decision-job-rest`), one local port per job, and run:
 
 ```bash
 python3 .agents/skills/deploy/scripts/checkpoint_age.py http://localhost:8081 http://localhost:8082 ...
