@@ -17,6 +17,7 @@ This page holds the gaps against [platform capacity](../architecture/capacity.md
 | PLT-KI-19 | Risk | The simulator's load mode does not stop when a slot becomes `unreserved` or `lost` | CAP-FR-16 |
 | PLT-KI-20 | Risk | The 6 GiB Kafka volume cannot hold 72 hours of `snowplow-good` at the target load | CAP-NFR-10 |
 | PLT-KI-21 | Risk | The simulator's load profile cannot hold both burst shapes with a recovery between them | CAP-FR-08, CAP-NFR-12 |
+| PLT-KI-22 | Risk | Kafka accepts any client in the cluster, with no authentication or ACLs | [Decision 0057](../architecture/decisions/0057-run-the-data-ingestion-api-as-its-own-service.md#consequences) |
 
 ## PLT-KI-16. The event-path tables share the database whose WAL every CDC slot holds
 
@@ -59,3 +60,26 @@ This page holds the gaps against [platform capacity](../architecture/capacity.md
 - **Cause.** `simulator/cdp_sim/load.py` fixes the phases to `ramp`, `steady`, `peak`, and `soak` (`PHASE_NAMES`), each once. `DEFAULT_PROFILE` in `simulator/cdp_sim/__main__.py` peaks at 3,000 for 10 minutes.
 - **Evidence.** Read from the code at `fe53fe6`.
 - **Fix direction.** Let a profile list a second peak and the recovery before it, and set the default to the target load of [platform capacity](../architecture/capacity.md#non-functional-requirements).
+
+## PLT-KI-22. Kafka accepts any client in the cluster, with no authentication or ACLs
+
+- **Symptom.** Any pod that can reach the broker can produce to, consume from, or delete any topic, and can create topics through the admin API. The ingestion service can write `snowplow-good` or the jobs' internal topics, and studio can write `ingestion-api-events`. A compromised or misconfigured client can forge events for any customer, or drop topics the jobs read. [Decision 0057](../architecture/decisions/0057-run-the-data-ingestion-api-as-its-own-service.md#consequences) gives the ingestion service write access to `ingestion-api-events` and `business-events` only, and nothing enforces that.
+- **Cause.** The Strimzi `Kafka` resource in `infra/k8s/data/kafka.yaml` has one listener, `plain`, on port 9092, `type: internal` and `tls: false`, with no `authentication` on the listener and no `authorization` on the cluster. No `KafkaUser` exists in `infra/`. No `NetworkPolicy` exists in `infra/`, so every pod in the cluster reaches `cdp-kafka-bootstrap.cdp.svc:9092`. These clients connect with no credentials:
+  - The collector, in `infra/k8s/apps/web/collector/collector.config`.
+  - Studio, through `INGESTION_KAFKA_BROKERS` and `DEAD_LETTER_KAFKA_BROKERS` in `infra/k8s/apps/web/studio/studio.yaml`.
+  - The ingestion service, in `infra/k8s/apps/web/ingest/ingest.yaml`.
+  - The Flink jobs, in `infra/k8s/apps/flink-common/common.yaml`.
+  - The simulator jobs, in `infra/k8s/simulator/`.
+  - Kafka UI. It is read-only through its own setting, `readOnly: true` in `infra/k8s/apps/kafka-ui/config.yml`, not through the broker.
+
+  `auto.create.topics.enable: false` stops a produce from creating a topic, but not an admin request.
+- **Evidence.** Read from the manifests and the clients' configuration code at `59b8999`. No client was run against the broker.
+- **Fix direction.** Either enforce it or record the acceptance. Nothing is decided.
+  - **Enforce.** Add SCRAM-SHA-512 or mTLS authentication to the listener, and `authorization: simple` to the cluster. Give each client a `KafkaUser` whose ACLs name only its topics and groups. Most clients can already authenticate:
+    - The ingestion service reads `INGESTION_KAFKA_SASL_*` and `INGESTION_KAFKA_SSL`.
+    - Studio's dead-letter reader reads `DEAD_LETTER_KAFKA_SASL_*`.
+    - Each Flink job reads `<PREFIX>_KAFKA_SECURITY_PROTOCOL` and its SASL and SSL settings (`KafkaSecurityConfig`).
+    - The collector takes Kafka client properties under `producerConf` in its config.
+
+    The simulator reads no Kafka security setting. A new listener on another port lets clients move one at a time.
+  - **Accept.** Write a decision record that accepts the in-cluster trust boundary, with what it relies on, such as no untrusted workload in the cluster. Then delete this entry.
