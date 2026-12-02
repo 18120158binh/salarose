@@ -1,0 +1,5 @@
+# State losses a decision accepted, for restore-check.sh. One line per operator: the job, the operator id whose
+# savepoint state the new build drops, and who accepted the loss. A job listed here restores with
+# allowNonRestoredState; a dropped operator not listed for it still fails the check. Remove a line once the build
+# that drops the state is deployed.
+event-parse-job 2a4497189d7cd2d44885f4f3a3636485 identity-stitcher (per-device identity structure), replaced by identity-stitcher-graph: owner, 2026-12-02, PR #183
