@@ -11,17 +11,19 @@ import java.util.UUID;
  * is fixed: {@code network_userid} and customer types are not identifiers.
  */
 public enum IdentifierType {
-    USER_ID("user_id", "canon:", 3), DOMAIN_USERID("domain_userid", "canon-domain_userid:", 2), EMAIL("email",
-        "canon-email:", 1), PHONE("phone", "canon-phone:", 1);
+    USER_ID("user_id", "canon:", 3, 1), DOMAIN_USERID("domain_userid", "canon-domain_userid:", 2,
+        Integer.MAX_VALUE), EMAIL("email", "canon-email:", 1, 5), PHONE("phone", "canon-phone:", 1, 5);
 
     private final String typeName;
     private final String rootPrefix;
     private final int priority;
+    private final int limit;
 
-    IdentifierType(String typeName, String rootPrefix, int priority) {
+    IdentifierType(String typeName, String rootPrefix, int priority, int limit) {
         this.typeName = typeName;
         this.rootPrefix = rootPrefix;
         this.priority = priority;
+        this.limit = limit;
     }
 
     /** The type with this name, or empty for any name outside the type table. */
@@ -38,6 +40,22 @@ public enum IdentifierType {
 
     public int priority() {
         return priority;
+    }
+
+    /**
+     * The most identifiers of this type one identity set may hold (decision 0050).
+     * {@code domain_userid} has none of its own.
+     */
+    public int limit() {
+        return limit;
+    }
+
+    /**
+     * Email and phone link sets only when the link joins at most one
+     * {@code user_id} (IDN-FR-08).
+     */
+    public boolean guarded() {
+        return this == EMAIL || this == PHONE;
     }
 
     public String key(String value) {

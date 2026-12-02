@@ -11,4 +11,5 @@ configMapGenerator:
       - migrations/V0005__customer_attributes.sql
       - migrations/V0006__segment_members.sql
       - migrations/V0007__segment_import_members.sql
+      - migrations/V0008__identity_graph_tables.sql
       - migrations/beforeMigrate.sql
