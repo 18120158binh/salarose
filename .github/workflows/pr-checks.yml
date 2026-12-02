@@ -40,6 +40,7 @@ jobs:
             event-processor:
               - 'event-processor/**'
               - 'infra/db/**'
+              - 'infra/k8s/data/db-migrate.yaml'
               - 'test-fixtures/**'
               - 'docs/internal/operations/deployment.md'
               - '.github/workflows/pr-checks.yml'
@@ -97,6 +98,20 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.event-processor == 'true') }}
     runs-on: ubuntu-latest
+    # The batch jobs' Postgres store tests run on this job's runner, not on one of their own: the migrations take
+    # seconds, and a second job would pay its own setup and minute rounding.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -105,7 +120,14 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: event-processor/pom.xml
+      - name: Migrate the store test databases
+        run: bash event-processor/scripts/store-test-db.sh
       - name: Format, style, test, and package
+        env:
+          STORE_TEST_PG: localhost:5432
+          STORE_TEST_PG_REQUIRED: 'true'
+          # PostgresGraphStoreTest reads its own variable; the same migrated store_main serves it.
+          IDENTITY_GRAPH_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/store_main?user=cdp
         run: ./event-processor/mvnw -B -f event-processor/pom.xml clean spotless:check checkstyle:check package
 
   # For every Flink job the base branch's overlay runs, the jar of its running image writes a savepoint, and this
