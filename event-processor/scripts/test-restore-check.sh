@@ -102,4 +102,18 @@ else
   expect "no job fails" "FAIL: no Flink job found" "$out"
 fi
 
+printf '# job operator accepted-by\nevent-parse-job aaaa1111 test: accepted\n' \
+  >"$repo/event-processor/scripts/restore-accepted-state-loss.txt"
+printf 'x Skipping savepoint state for operator aaaa1111.\n' >"$repo/accepted.log"
+printf 'x Skipping savepoint state for operator aaaa1111.\nx Skipping savepoint state for operator bbbb2222.\n' \
+  >"$repo/other.log"
+skips() { RESTORE_CHECK_SKIPS_ONLY="$1 $repo/$2" bash "$repo/event-processor/scripts/restore-check.sh" 2>&1; }
+out=$(skips event-parse-job accepted.log)
+expect "an accepted operator's dropped state passes" "" "$out"
+reject "an accepted operator is not reported" "aaaa1111" "$out"
+out=$(skips event-parse-job other.log)
+expect "another operator's dropped state is reported" "bbbb2222" "$out"
+out=$(skips outbox-job accepted.log)
+expect "an acceptance holds only for its own job" "aaaa1111" "$out"
+
 [[ $failures -eq 0 ]] || { echo "$failures failed" >&2; exit 1; }

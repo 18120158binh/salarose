@@ -68,7 +68,7 @@ Before the graph, the platform merged the two accounts in step 4, and `dA` and `
 | `phone` | 5 |
 | `domain_userid` | No limit of its own. The resolver's bound of 200 entries for each structure applies. |
 
-A refused merge resolves the event to the set of its `user_id`, or, when it has none, to the set of its highest-priority identifier. No identifier moves between sets.
+A refused merge resolves the event to the set of its `user_id`, or, when it has none, to the set of its highest-priority identifier. No identifier moves between sets. A new identifier that would break its set's limit is not added. The graph counts a refusal for each event that causes it, so an event that carries the same refused link again counts again. The owner decided this on 2026-12-02.
 
 ## Algorithm
 
@@ -100,7 +100,7 @@ A lookup by a retired `canon_id` follows the chain to the end and returns the cu
 | IDG-FR-04 | A lookup must see every merge that the graph recorded before the lookup started. |
 | IDG-FR-05 | A lookup by a retired `canon_id` must return the current `canon_id` of its set, following any merge chain. |
 | IDG-FR-06 | The graph must pick the winner of a merge by the rules of identity stitching (IDS-FR-02, IDS-FR-03), with the priority of each type from [Identifiers](identifiers.md#identifier-types). |
-| IDG-FR-07 | The graph must refuse a merge that would break a limit. A refused merge must leave both sets as they are. The graph must count it and log it with both `canon_id` values. |
+| IDG-FR-07 | The graph must refuse a merge that would break a limit. A refused merge must leave both sets as they are. The graph must count it once for each event that causes it, and log it with both `canon_id` values. The owner decided the count per event on 2026-12-02. |
 | IDG-FR-08 | The graph must keep one merge record for each merge, with the winning `canon_id`, the retired `canon_id`, the causing event's `event_id` and event time, the linking identifiers, and the time the graph recorded the merge. |
 | IDG-FR-09 | Processing a causing event a second time must not record a second merge or change the winner. |
 | IDG-FR-10 | The graph must not forget an identifier or a merge record because of inactivity. Only the deletion of a person, which is not specified yet, may remove them. |

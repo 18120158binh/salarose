@@ -17,6 +17,12 @@
 # When a commit is not in this repository, as with an image built before the history was rewritten, that previous
 # commit falls back to BASE_REF itself, with a warning. The restore still runs. RESTORE_CHECK_RESOLVE_ONLY=1 prints
 # each job's previous commit and exits; test-restore-check.sh uses it.
+#
+# A decision can accept the loss of one operator's state (the state recovery contract's failure handling). Each line of
+# restore-accepted-state-loss.txt names a job, the operator id whose state is dropped, and who accepted the loss. A job
+# with such a line restores with allowNonRestoredState, and the check then fails if Flink skipped the state of any
+# operator the file does not name for that job, so every other break still fails. RESTORE_CHECK_SKIPS_ONLY="<job>
+# <JobManager log>" prints the skipped operators the file does not accept for the job and exits; the test uses it.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -26,7 +32,30 @@ KAFKA_IMAGE=${KAFKA_IMAGE:-apache/kafka:3.9.1}
 TIMEOUT=${RESTORE_TIMEOUT:-240}
 RUN=restore-check-$$
 OVERLAY=infra/k8s/envs/aws-free-plan/kustomization.yaml
+ACCEPTED="$ROOT/event-processor/scripts/restore-accepted-state-loss.txt"
 fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# Prints the operator ids whose state loss a decision accepted for one job.
+accepted_operators() {
+  [[ -f $ACCEPTED ]] || return 0
+  awk -v job="$1" '!/^ *#/ && NF >= 2 && $1 == job { print $2 }' "$ACCEPTED"
+}
+
+# Prints each operator whose savepoint state Flink skipped, as its log says, that no accepted loss names for the job.
+unaccepted_skips() {
+  local accepted operator
+  accepted=$(accepted_operators "$1")
+  grep -o 'Skipping savepoint state for operator [0-9a-f]*' <<<"$2" | awk '{ print $NF }' | sort -u \
+    | while read -r operator; do
+      grep -qx "$operator" <<<"$accepted" || echo "$operator"
+    done
+}
+
+if [[ -n ${RESTORE_CHECK_SKIPS_ONLY:-} ]]; then
+  read -r skips_job skips_log <<<"$RESTORE_CHECK_SKIPS_ONLY"
+  unaccepted_skips "$skips_job" "$(cat "$skips_log")"
+  exit 0
+fi
 
 explicit=${1:-}
 if [[ -n $explicit ]]; then
@@ -224,13 +253,20 @@ check_job() {
   echo "$old: stopped with savepoint $savepoint"
   docker rm -f "$RUN-$old-jm" "$RUN-$old-tm" >/dev/null
 
-  start_version "$new" "$RUN-new" "$entry" "$savepoints" --fromSavepoint "$savepoint"
-  local new_job restored new_log
+  local restore=(--fromSavepoint "$savepoint")
+  [[ -z $(accepted_operators "$name") ]] || restore+=(--allowNonRestoredState)
+  start_version "$new" "$RUN-new" "$entry" "$savepoints" "${restore[@]}"
+  local new_job restored new_log unaccepted
   new_job=$(await_checkpoint "$new")
   restored=$(rest "$new" "/jobs/$new_job/checkpoints" | json "(d['latest'].get('restored') or {}).get('external_path', '')")
   new_log=$(docker logs "$RUN-$new-jm" 2>&1)
   grep -m1 "Restoring job .* from Savepoint" <<<"$new_log" || fail "$new: the JobManager logged no restore"
   [[ $(basename "$restored") == "$(basename "$savepoint")" ]] || fail "$new: restored '$restored', not $savepoint"
+  unaccepted=$(unaccepted_skips "$name" "$new_log")
+  [[ -z $unaccepted ]] || fail "$new: dropped the state of operator(s) $(echo $unaccepted), which no accepted loss names"
+  if [[ -n $(accepted_operators "$name") ]] && ! grep -q "Skipping savepoint state for operator" <<<"$new_log"; then
+    echo "note: $name dropped no state; its lines in $(basename "$ACCEPTED") no longer apply and can go"
+  fi
   echo "ok: $name restored $savepoint, is RUNNING, and completed a checkpoint"
   docker rm -f "$RUN-$new-jm" "$RUN-$new-tm" >/dev/null
 }
