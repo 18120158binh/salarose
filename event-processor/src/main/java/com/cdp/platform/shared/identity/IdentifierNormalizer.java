@@ -74,7 +74,8 @@ public final class IdentifierNormalizer implements Serializable {
     private static String email(String value) {
         String email = value.toLowerCase(Locale.ROOT);
         int at = email.indexOf('@');
-        return at >= 0 && at == email.lastIndexOf('@') ? email : null;
+        boolean oneAt = at >= 0 && at == email.lastIndexOf('@');
+        return oneAt && at > 0 && at < email.length() - 1 ? email : null;
     }
 
     private String phone(String value) {

@@ -75,7 +75,7 @@ Apply these steps to every identifier before identity resolution sees it:
 1. Trim leading and trailing whitespace.
 2. If the value is blank, or equal to a placeholder id with case ignored, the identifier is absent.
 3. Apply the normalized form of the type. Lowercase an email address. Remove spaces, dashes, dots, and parentheses from a phone number, and write it in E.164. A number that starts with `+`, or with `00`, the international prefix, already carries its country; replace `00` with `+`. Any other number is a national number of the deployment's default phone country, an ISO 3166 two-letter code: drop one leading `0` and prefix the country code. With no default country set, such a number does not fit.
-4. If the value does not fit its type, the identifier is absent, and the drop is counted by type. An email address without exactly one `@` does not fit. A phone number with a letter, or with more than 15 digits, the E.164 maximum, does not fit.
+4. If the value does not fit its type, the identifier is absent, and the drop is counted by type. An email address without exactly one `@`, or with no character before or after its `@`, does not fit: `@x`, `a@`, and `@` do not fit, and `a@b` fits (owner, 2026-12-02). A phone number with a letter, or with more than 15 digits, the E.164 maximum, does not fit.
 
 No other rewrite applies. An email address keeps its dots and any `+tag`, because those rules hold for some mail providers and not for others.
 
@@ -154,6 +154,7 @@ The identity graph stores email addresses and phone numbers in clear text, in th
 - Given the phone `+84 (912) 345-678`, then its normalized value is `+84912345678`. (IDN-FR-03)
 - Given the email `unknown`, then the identifier is absent and nothing is counted. (IDN-FR-03, IDN-NFR-03)
 - Given the email `ann.example.com` on an event that also has `domain_userid` `d1`, then the email is dropped, the email drop count rises by 1, and the event resolves from `d1`. (IDN-FR-06)
+- Given the email `a@` or `@x`, then the identifier is absent and the email drop count rises by 1, and given the email `a@b`, then its normalized value is `a@b`. (IDN-FR-06; owner, 2026-12-02)
 - Given the phone `+84 abc 345`, then the identifier is absent and the phone drop count rises by 1. (IDN-FR-06)
 - Given a stored identifier type, when one event carries a value of it that is already stored on another person's set, then the two sets do not merge. (IDN-FR-05)
 - Given an event with only a `network_userid`, then its `canon_id` is null. (IDN-FR-07)
