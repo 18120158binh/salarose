@@ -59,6 +59,16 @@ describe('search (CUS-FR-01, CUS-FR-02)', () => {
     expect(search(P1_IDENTITIES, text)).toEqual(['P1'])
   })
 
+  it('finds the current person by a retired person id, following each merge (IDG-FR-05)', () => {
+    const setup = `${identitySql([device('P3', 'c3'), user('P3', 'usr_3')])}
+INSERT INTO identity_sets (canon_id, retired_into, retired_at) VALUES ('P2', 'P3', '2026-10-02T00:00:00Z');
+INSERT INTO identity_sets (canon_id, retired_into, retired_at) VALUES ('P1', 'P2', '2026-10-01T00:00:00Z');
+${metricSql('P1', 'm_old', 'count', [])}`
+    expect(search(setup, 'P1')).toEqual(['P3'])
+    expect(search(setup, 'P2')).toEqual(['P3'])
+    expect(search(setup, 'P3')).toEqual(['P3'])
+  })
+
   it('matches exactly, so usr_100 finds nobody', () => {
     expect(search(P1_IDENTITIES, 'usr_100')).toEqual([])
   })

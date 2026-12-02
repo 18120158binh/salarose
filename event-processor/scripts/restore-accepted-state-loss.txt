@@ -3,4 +3,4 @@
 # allowNonRestoredState; a dropped operator not listed for it still fails the check. Remove a line once the build
 # that drops the state is deployed.
 event-parse-job 2a4497189d7cd2d44885f4f3a3636485 identity-stitcher (per-device identity structure), replaced by identity-stitcher-graph: owner, 2026-12-02, PR #183
-event-parse-job e27ff1663b1c135df20a7acaa188e3a6 postgres-identity-graph-sink, removed when identity_graph stopped being written (its JDBC writer keeps no state): PENDING owner, PR for #8 U5
+event-parse-job e27ff1663b1c135df20a7acaa188e3a6 postgres-identity-graph-sink, removed when identity_graph stopped being written (its JDBC writer keeps no state): owner, 2026-12-02, PR #187

@@ -38,7 +38,7 @@ const mockSessionUser: { current: unknown } = { current: undefined };
 const mockReads: SqlQuery[] = [];
 
 function mockAnswer(query: SqlQuery): Rows {
-  const key = query.text.includes("WITH hits")
+  const key = query.text.includes("hits AS (")
     ? "search"
     : query.text.includes("has_entries")
       ? "person"

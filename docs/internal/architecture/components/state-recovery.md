@@ -159,7 +159,7 @@ A restore test that drops state passes only for a loss listed here. Each line na
 | Job | State dropped | Accepted by |
 |---|---|---|
 | Event parse | The identity stitcher's per-device identity sets. The stitcher now caches the identity graph's sets, and each device resolves through the graph again ([decision 0060](../decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)). | Owner, 2026-12-02, PR #183 |
-| Event parse | The `identity_graph` sink's state. It keeps none: the operator is removed because the job no longer writes `identity_graph`. | Pending the owner |
+| Event parse | The `identity_graph` sink's state. It keeps none: the operator is removed because the job no longer writes `identity_graph`. | Owner, 2026-12-02, PR #187 |
 
 ## Acceptance criteria
 

@@ -50,22 +50,27 @@ function summarySql(canon: string): string {
 }
 
 /**
- * CUS-FR-01, CUS-FR-11. Each match reads one index: the primary key of identity_identifiers for the
+ * CUS-FR-01, CUS-FR-11. A retired person id finds the person its merges lead to (IDG-FR-05). Each match reads one index: the primary key of identity_identifiers for the
  * device id and for the user id and its contact forms, idx_identity_identifiers_canon for a person id,
  * and the primary keys of user_campaign_state_transitions and user_metrics, which start with canon_id.
  */
 export function searchQuery(search: SearchText): SqlQuery {
   return {
-    text: `WITH hits AS (
+    text: `WITH RECURSIVE chain AS (
+  SELECT canon_id, retired_into FROM identity_sets WHERE canon_id = $1 AND retired_into IS NOT NULL
+  UNION ALL SELECT s.canon_id, s.retired_into FROM identity_sets s JOIN chain c ON s.canon_id = c.retired_into
+), hits AS (
   SELECT canon_id FROM identity_identifiers WHERE identifier_type = 'domain_userid' AND identifier_value = $1
   UNION SELECT canon_id FROM identity_identifiers WHERE identifier_type = 'user_id' AND identifier_value = ANY($2::text[])
   UNION (SELECT canon_id FROM identity_identifiers WHERE canon_id = $1 LIMIT 1)
   UNION (SELECT canon_id FROM user_campaign_state_transitions WHERE canon_id = $1 LIMIT 1)
   UNION (SELECT canon_id FROM user_metrics WHERE canon_id = $1 LIMIT 1)
+  UNION SELECT canon_id FROM chain WHERE retired_into IS NULL
 )
 SELECT h.canon_id, s.devices, s.first_seen, s.last_seen, s.newest_user_id
 FROM hits h CROSS JOIN LATERAL (${summarySql('h.canon_id')}) s
 WHERE h.canon_id <> ''
+  AND NOT EXISTS (SELECT 1 FROM identity_sets r WHERE r.canon_id = h.canon_id AND r.retired_into IS NOT NULL)
 ORDER BY s.last_seen DESC NULLS LAST, h.canon_id`,
     values: [search.exact, search.userIds],
   }

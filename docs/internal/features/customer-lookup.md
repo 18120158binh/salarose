@@ -38,7 +38,7 @@ Out of scope:
 | Person id | The `canon_id`. Shown as secondary text, never as a page title. |
 | Device id | A `domain_userid`, a first-party cookie or app device id. |
 | User id | A `user_id`: the customer's account id on the tracked site. |
-| Identity | One device id of the person in `identity_identifiers`, shown with the user id their identity set holds, if any. A set holds at most one user id ([decision 0050](../architecture/decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md)). |
+| Identity | One device id of the person in `identity_identifiers`, shown with the user id their identity set holds, if any. A set holds at most one user id ([decision 0050](../architecture/decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md)). The owner accepted this on 2026-12-02. |
 | Entry | One person's pass through one campaign, keyed by (`canon_id`, `campaign_id`, `entry_id`). |
 | Waiting step | A node where an entry is now, as the [journey builder](journey-builder.md#node-analytics) defines it. |
 | Contact search | A search by email, phone, or name. It matches imported attributes, not ids. |
@@ -85,6 +85,7 @@ The two entries of Cart abandonment explain the two pushes. Clicking a journey o
    - an `identity_identifiers` row of type `domain_userid` has the text as its value;
    - an `identity_identifiers` row of type `user_id` has as its value the text or one of its contact forms, defined below;
    - `canon_id` equals the text, in `identity_identifiers`, `user_campaign_state_transitions`, or `user_metrics`.
+   - the text is a retired `canon_id` in `identity_sets`; the search follows `retired_into` to the live person, and lists that person instead of the retired id (IDG-FR-05).
 3. Drop the empty `canon_id`.
 4. With no match, show "No customer matches this search." With one, open its profile straight away. With several, list them, newest activity first, by last seen. The list has these columns:
 
@@ -94,7 +95,7 @@ The two entries of Cart abandonment explain the two pushes. Clicking a journey o
 | Email | The person's imported email, masked as [data import](data-import.md#privacy) says, or empty. Empty for everyone until customer lists are imported. |
 | Phone | The person's imported phone, masked the same way, or empty. Empty for everyone until customer lists are imported. |
 | Devices | The number of the person's identities |
-| Last seen | The latest `updated_at` of the person's `identity_identifiers` rows |
+| Last seen | The latest `updated_at` of the person's `identity_identifiers` rows. It moves when the person gains an identifier or their set merges, not on every event. The owner accepted this on 2026-12-02. |
 | Open | A link to the profile |
 
 **Contact search.** The same box also matches imported attributes. Step 2 adds every person whose imported attributes hold the text as an email or a phone, exactly, and every person whose imported name contains the text, so `Lan` finds Nguyễn Thị Lan. Steps 3 and 4 then apply. Email and phone show masked, as [data import](data-import.md#privacy) says, for every viewer (CUS-FR-11). The profile's **Find another customer** box runs the same search on `/v2/customers?q=`.
@@ -214,6 +215,7 @@ Each read of `identity_identifiers` uses its primary key, (`identifier_type`, `i
 
 ## Acceptance criteria
 
+- Given person ids `P1` retired into `P2` and `P2` retired into `P3`, when the viewer searches `P1` or `P2`, then the profile of `P3` opens. (CUS-FR-01, IDG-FR-05)
 - Given a set `P1` that holds user id `usr_1001` and devices `a1` and `b2`, when the viewer searches `usr_1001`, `a1`, `b2`, or `P1`, then the profile of `P1` opens. (CUS-FR-01, CUS-FR-02)
 - Given the search `usr_100` and no user id equal to it, then "No customer matches this search." shows. (CUS-FR-01, CUS-FR-02)
 - Given an open profile, when the viewer types `usr_7` in **Find another customer**, then `/v2/customers?q=usr_7` opens and runs the search. (CUS-FR-01)
@@ -225,7 +227,7 @@ Each read of `identity_identifiers` uses its primary key, (`identifier_type`, `i
 - Given a person with an SMS engagement transition in Welcome series at 2026-10-02 09:15 local, then Messages received lists SMS, the message, "Welcome series", that time, and "Sent". (CUS-FR-13)
 - Given a person with an SMS transition in a partition that left Postgres and a push transition in a hot partition, then Messages received lists both, once each. (CUS-FR-43)
 - Given a person in `segment_members` for segment "Hà Nội shoppers" and in no other segment, then Segments lists only "Hà Nội shoppers". (CUS-FR-14)
-- Given a text that is the device id of one person and the user id of another, then the search lists both people. (CUS-FR-02)
+- Given a text that is the device id of one person and the user id of another, then the search lists both people. (CUS-FR-02) The owner accepted this criterion on 2026-12-02, in place of one user id on two people, which decision 0050 rules out.
 - Given an identity with user id `+84912345678`, when the viewer searches `0912 345 678`, then that person's profile opens. Given an identity with user id `lan@example.com`, when the viewer searches `Lan@Example.com`, then that person's profile opens. (CUS-FR-01, CUS-FR-11)
 - Given the command palette entry **Look up customer "usr_1001"**, then `/v2/customers?q=usr_1001` opens and runs the search. (CUS-FR-03)
 - Given a person whose identities carry user ids `usr_1` updated yesterday and `usr_2` updated today, then the title is `usr_2`. Given that person's imported name "Nguyễn Thu Hà", then it shows beside `usr_2`. Given a person with no user id, the title is "Anonymous visitor". (CUS-FR-04)
