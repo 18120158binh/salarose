@@ -79,11 +79,21 @@ jobs:
           yq -e "select(.kind == \"ConfigMap\" and .metadata.name == \"$cm\") | .data[\"schema.sql\"]" /tmp/all.yaml >/dev/null
           [[ $(yq -e "$job | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" /tmp/all.yaml) == 1 ]]
 
-      # Every Flink job retains its checkpoints when cancelled (REC-FR-01).
-      - name: Check checkpoint retention
+      # Every Flink job retains its checkpoints when cancelled (REC-FR-01), and takes a savepoint a day kept 7 days
+      # (REC-FR-02, REC-FR-04), with an alert on a late one (REC-NFR-04).
+      - name: Check checkpoint retention and savepoint schedule
         run: |
           missing=$(yq -N 'select(.kind == "FlinkDeployment" and .spec.flinkConfiguration["execution.checkpointing.externalized-checkpoint-retention"] != "RETAIN_ON_CANCELLATION") | .metadata.name' /tmp/all.yaml)
           [[ -z $missing ]] || { echo "no RETAIN_ON_CANCELLATION in: $missing" >&2; exit 1; }
+          missing=$(yq -N 'select(.kind == "FlinkDeployment" and (.spec.flinkConfiguration["kubernetes.operator.periodic.savepoint.interval"] != "1d" or .spec.flinkConfiguration["kubernetes.operator.savepoint.history.max.age"] != "7d")) | .metadata.name' /tmp/all.yaml)
+          [[ -z $missing ]] || { echo "no daily savepoint kept 7 days in: $missing" >&2; exit 1; }
+          yq -e 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert == "FlinkSavepointScheduleLate")' /tmp/all.yaml >/dev/null
+      - name: Test the pipeline alerts
+        run: |
+          dir=infra/k8s/apps/monitoring
+          yq '{"groups": .spec.groups}' "$dir/pipeline-alerts.yaml" >"$dir/rules.yaml"
+          docker run --rm --entrypoint promtool -v "$PWD/$dir:/w:ro" docker.io/prom/prometheus:v3.5.0 \
+            test rules /w/pipeline-alerts.test.yaml
           (( $(yq -N 'select(.kind == "FlinkDeployment") | .metadata.name' /tmp/all.yaml | wc -l) >= 5 )) || { echo "fewer than 5 FlinkDeployments rendered" >&2; exit 1; }
 
   flink-ui-gateway:
