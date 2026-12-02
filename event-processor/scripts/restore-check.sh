@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# The image event-parse-job runs in production writes a savepoint, and the image this checkout builds restores it.
-# Each version runs as the cluster runs it: its own flink-jobs image, built by the same Dockerfiles, in application
-# mode with a JobManager and a TaskManager container, RocksDB, and allowNonRestoredState off. Kafka and Postgres run
-# beside them. Needs docker, python3, git history, and Java 21 for the builds.
+# For every Flink job the environment runs, the image the job runs in production writes a savepoint, and the image
+# this checkout builds restores it. Each version runs as the cluster runs it: its own flink-jobs image, built by the
+# same Dockerfiles, in application mode with a JobManager and a TaskManager container, RocksDB, and
+# allowNonRestoredState off. Kafka and Postgres run beside them. Needs docker, python3, git history, and Java 21 for the
+# builds.
 #
 #   bash event-processor/scripts/restore-check.sh [<previous commit>]
 #
-# Without an argument, the previous commit is the image of event-parse-job on BASE_REF (default
-# origin/deploy/aws-free-plan): its pin in flink-parse/pin-image.yaml while one exists, or else the flink-jobs tag of
-# the environment overlay. Passes when the new JobManager logs "Restoring job ... from Savepoint" for that savepoint,
-# the job is RUNNING, and it completes a checkpoint after the restore.
+# The jobs are the FlinkDeployments, with their entry classes, in the apps that the environment overlay on BASE_REF
+# (default origin/deploy/aws-free-plan) lists. Without an argument, each job's previous commit is its image on
+# BASE_REF: the pin in its app's pin-image.yaml while one exists, or else the flink-jobs tag of the overlay. Each
+# commit is built once. A job passes when its new JobManager logs "Restoring job ... from Savepoint" for its savepoint,
+# the job is RUNNING, and it completes a checkpoint after the restore. The check runs the jobs one after another and
+# fails on the first that does not pass.
 #
-# When that commit is not in this repository, as with an image built before the history was rewritten, the previous
-# commit falls back to BASE_REF itself, with a warning. The restore still runs. RESTORE_CHECK_RESOLVE_ONLY=1 prints the
-# previous commit and exits; test-restore-check.sh uses it.
+# When a commit is not in this repository, as with an image built before the history was rewritten, that previous
+# commit falls back to BASE_REF itself, with a warning. The restore still runs. RESTORE_CHECK_RESOLVE_ONLY=1 prints
+# each job's previous commit and exits; test-restore-check.sh uses it.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -22,39 +25,70 @@ PG_IMAGE=${PG_IMAGE:-postgres:16}
 KAFKA_IMAGE=${KAFKA_IMAGE:-apache/kafka:3.9.1}
 TIMEOUT=${RESTORE_TIMEOUT:-240}
 RUN=restore-check-$$
-ENTRY=com.cdp.platform.jobs.eventparser.EventParseJob
+OVERLAY=infra/k8s/envs/aws-free-plan/kustomization.yaml
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-previous=${1:-}
-explicit=$previous
-pin="$BASE_REF:infra/k8s/apps/flink-parse/pin-image.yaml"
-if [[ -z $previous ]] && git -C "$ROOT" cat-file -e "$pin" 2>/dev/null; then
-  previous=$(git -C "$ROOT" show "$pin" | sed -n 's/^ *image: .*flink-jobs:sha-\([0-9a-f]*\)$/\1/p')
+explicit=${1:-}
+if [[ -n $explicit ]]; then
+  git -C "$ROOT" rev-parse -q --verify "$explicit^{commit}" >/dev/null || fail "commit $explicit is not in this repository"
 fi
-if [[ -z $previous ]]; then
-  previous=$(git -C "$ROOT" show "$BASE_REF:infra/k8s/envs/aws-free-plan/kustomization.yaml" \
-    | sed -n '/name: cdp\/flink-jobs$/,/newTag/s/^ *newTag: sha-\([0-9a-f]*\)$/\1/p')
-fi
-[[ -n $previous ]] || fail "no previous image found on $BASE_REF"
-if resolved=$(git -C "$ROOT" rev-parse -q --verify "$previous^{commit}"); then
-  previous=$resolved
-else
-  [[ -z $explicit ]] || fail "commit $explicit is not in this repository"
-  missing=$previous
-  previous=$(git -C "$ROOT" rev-parse --verify "$BASE_REF^{commit}")
-  warning="the running image's commit $missing is not in this repository; restoring from $BASE_REF ($previous) instead"
-  echo "WARNING: $warning" >&2
-  [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::warning title=flink-restore fallback::$warning"
-fi
-echo "previous commit: $previous"
+
+# Prints "<job> <entry class>" for each FlinkDeployment in the apps the overlay lists.
+list_jobs() {
+  local app file
+  git -C "$ROOT" show "$BASE_REF:$OVERLAY" | sed -n 's|^ *- \.\./\.\./apps/\([a-z0-9-]*\)$|\1|p' | while read -r app; do
+    git -C "$ROOT" ls-tree --name-only "$BASE_REF:infra/k8s/apps/$app" | grep '\.yaml$' | while read -r file; do
+      git -C "$ROOT" show "$BASE_REF:infra/k8s/apps/$app/$file" | awk -v app="$app" '
+        /^kind: FlinkDeployment$/ { deployment = 1 }
+        deployment && /^  name: / && !name { name = $2 }
+        deployment && /^ *entryClass: / { entry = $2 }
+        END { if (deployment && name && entry) print app, name, entry }'
+    done
+  done
+}
+
+# Prints the commit of the image an app runs on BASE_REF.
+running_commit() {
+  local app=$1 pin="$BASE_REF:infra/k8s/apps/$1/pin-image.yaml" previous="" missing
+  if git -C "$ROOT" cat-file -e "$pin" 2>/dev/null; then
+    previous=$(git -C "$ROOT" show "$pin" | sed -n 's/^ *image: .*flink-jobs:sha-\([0-9a-f]*\)$/\1/p')
+  fi
+  if [[ -z $previous ]]; then
+    previous=$(git -C "$ROOT" show "$BASE_REF:$OVERLAY" \
+      | sed -n '/name: cdp\/flink-jobs$/,/newTag/s/^ *newTag: sha-\([0-9a-f]*\)$/\1/p')
+  fi
+  [[ -n $previous ]] || fail "no previous image found for $app on $BASE_REF"
+  if ! git -C "$ROOT" rev-parse -q --verify "$previous^{commit}"; then
+    missing=$previous
+    previous=$(git -C "$ROOT" rev-parse --verify "$BASE_REF^{commit}")
+    local warning="the running image's commit $missing is not in this repository; restoring from $BASE_REF ($previous) instead"
+    echo "WARNING: $warning" >&2
+    [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::warning title=flink-restore fallback::$warning" >&2
+    echo "$previous"
+  fi
+}
+
+jobs=$(list_jobs)
+[[ -n $jobs ]] || fail "no Flink job found in $OVERLAY on $BASE_REF"
+declare -A previous_of
+while read -r app job entry; do
+  if [[ -n $explicit ]]; then
+    previous_of[$job]=$(git -C "$ROOT" rev-parse --verify "$explicit^{commit}")
+  else
+    previous_of[$job]=$(running_commit "$app")
+  fi
+  echo "previous commit of $job ($entry): ${previous_of[$job]}"
+done <<<"$jobs"
 [[ -z ${RESTORE_CHECK_RESOLVE_ONLY:-} ]] || exit 0
 
 WORK=$(mktemp -d)
 cleanup() {
-  docker rm -f "$RUN-pg" "$RUN-kafka" "$RUN-old-jm" "$RUN-old-tm" "$RUN-new-jm" "$RUN-new-tm" >/dev/null 2>&1 || true
+  docker ps -aq --filter "name=^$RUN-" | xargs -r docker rm -f >/dev/null 2>&1 || true
   docker network rm "$RUN" >/dev/null 2>&1 || true
-  git -C "$ROOT" worktree remove --force "$WORK/previous" >/dev/null 2>&1 || true
-  # The Flink containers write the savepoint as their own user.
+  for tree in "$WORK"/previous-*; do
+    [[ -d $tree ]] && git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1 || true
+  done
+  # The Flink containers write the savepoints as their own user.
   docker run --rm -v "$WORK:/work" "$PG_IMAGE" rm -rf /work/savepoints >/dev/null 2>&1 || true
   rm -rf "$WORK" || true
 }
@@ -67,8 +101,10 @@ build_image() {
   docker build -q -t "$tag-base" -f "$module/Dockerfile" "$module" >/dev/null
   docker build -q --build-arg "BASE_IMAGE=$tag-base" -t "$tag" -f "$module/Dockerfile.jobs" "$module" >/dev/null
 }
-git -C "$ROOT" worktree add --detach "$WORK/previous" "$previous" >/dev/null
-build_image "$WORK/previous/event-processor" "$RUN-old"
+for commit in $(printf '%s\n' "${previous_of[@]}" | sort -u); do
+  git -C "$ROOT" worktree add --detach "$WORK/previous-$commit" "$commit" >/dev/null
+  build_image "$WORK/previous-$commit/event-processor" "$RUN-old-$commit"
+done
 build_image "$ROOT/event-processor" "$RUN-new"
 
 docker network create "$RUN" >/dev/null
@@ -87,7 +123,10 @@ for _ in $(seq 60); do
   sleep 1
 done
 docker exec -i "$RUN-pg" psql -q -v ON_ERROR_STOP=1 -U postgres -d auroracy <"$ROOT/infra/db/schema.sql" >/dev/null 2>&1
-for topic in snowplow.good.events.restore ingestion-api-events; do
+# Every topic a job reads, under the jobs' default names.
+for topic in snowplow.good.events.restore ingestion-api-events snowplow-parsed snowplow-parsed-dead-letters \
+  customer-profile-mutations journey-engine-matched-events journey-engine-segment-checks \
+  segment-membership-changes journey-engine-outbound-noti; do
   for _ in $(seq 30); do
     docker exec "$RUN-kafka" /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create \
       --if-not-exists --topic "$topic" >/dev/null 2>&1 && break
@@ -99,10 +138,11 @@ mkdir -p "$WORK/savepoints" && chmod 777 "$WORK/savepoints"
 job_env=(-e KAFKA_BROKERS=kafka:9092 -e DB_HOST=pg -e DB_PORT=5432 -e DB_USER=postgres -e DB_PASSWORD=restore
   -e DB_DATABASE=auroracy -e CHECKPOINT_INTERVAL=2s)
 
-# Starts one version: a JobManager in application mode and one TaskManager.
+# Starts one version of a job: a JobManager in application mode and one TaskManager. The version is a container
+# name such as event-parse-job-old.
 start_version() {
-  local version=$1 image=$2
-  shift 2
+  local version=$1 image=$2 entry=$3 savepoints=$4
+  shift 4
   local properties="jobmanager.rpc.address: $RUN-$version-jm
 state.backend.type: rocksdb
 execution.checkpointing.savepoint-dir: file:///savepoints
@@ -110,9 +150,9 @@ taskmanager.numberOfTaskSlots: 8
 parallelism.default: 1
 jobmanager.memory.process.size: 1024m
 taskmanager.memory.process.size: 1600m"
-  docker run -d --name "$RUN-$version-jm" --network "$RUN" -v "$WORK/savepoints:/savepoints" "${job_env[@]}" \
-    -e "FLINK_PROPERTIES=$properties" "$image" standalone-job --job-classname "$ENTRY" "$@" >/dev/null
-  docker run -d --name "$RUN-$version-tm" --network "$RUN" -v "$WORK/savepoints:/savepoints" "${job_env[@]}" \
+  docker run -d --name "$RUN-$version-jm" --network "$RUN" -v "$savepoints:/savepoints" "${job_env[@]}" \
+    -e "FLINK_PROPERTIES=$properties" "$image" standalone-job --job-classname "$entry" "$@" >/dev/null
+  docker run -d --name "$RUN-$version-tm" --network "$RUN" -v "$savepoints:/savepoints" "${job_env[@]}" \
     -e "FLINK_PROPERTIES=$properties" "$image" taskmanager >/dev/null
 }
 
@@ -134,7 +174,11 @@ await_checkpoint() {
     log=$(docker logs "$RUN-$version-jm" 2>&1)
     if grep -q "Cannot map" <<<"$log"; then
       grep -m1 -o "Cannot map checkpoint/savepoint state for operator [0-9a-f]*" <<<"$log" >&2
-      fail "$version job did not restore"
+      fail "$version did not restore"
+    fi
+    if grep -q "StateMigrationException" <<<"$log"; then
+      grep -m1 "StateMigrationException" <<<"$log" | cut -c1-300 >&2
+      fail "$version cannot read its state with the new serializer"
     fi
     job=$(rest "$version" /jobs/overview 2>/dev/null \
       | json "next((j['jid'] for j in d['jobs'] if j['state'] == 'RUNNING'), '')" 2>/dev/null || true)
@@ -148,37 +192,51 @@ await_checkpoint() {
     sleep 1
   done
   docker logs "$RUN-$version-jm" 2>&1 | tail -30 >&2
-  fail "$version job completed no checkpoint within ${TIMEOUT}s"
+  fail "$version completed no checkpoint within ${TIMEOUT}s"
 }
 
-start_version old "$RUN-old"
-old_job=$(await_checkpoint old)
-echo "old job $old_job is RUNNING with a completed checkpoint"
-trigger=$(rest old "/jobs/$old_job/stop" '{"targetDirectory":"file:///savepoints","drain":false}' | json "d['request-id']")
-savepoint=""
-for _ in $(seq "$TIMEOUT"); do
-  # An application-mode JobManager exits once its job stops, so the savepoint on disk is the fallback.
-  written=$(find "$WORK/savepoints" -maxdepth 1 -name "savepoint-*" -type d 2>/dev/null | head -1)
-  if [[ -n $written && -f $written/_metadata ]]; then
-    savepoint="file:/savepoints/$(basename "$written")"
-    break
-  fi
-  status=$(rest old "/jobs/$old_job/savepoints/$trigger" 2>/dev/null | json "d['status']['id']" 2>/dev/null || true)
-  if [[ $status == COMPLETED ]]; then
-    savepoint=$(rest old "/jobs/$old_job/savepoints/$trigger" | json "d['operation'].get('location', '')")
-    [[ -n $savepoint ]] || fail "stop with savepoint failed: $(rest old "/jobs/$old_job/savepoints/$trigger")"
-    break
-  fi
-  sleep 1
-done
-[[ -n $savepoint ]] || fail "no savepoint within ${TIMEOUT}s"
-echo "old job stopped with savepoint $savepoint"
-docker rm -f "$RUN-old-jm" "$RUN-old-tm" >/dev/null
+# The running build of one job writes a savepoint, and the new build restores it.
+check_job() {
+  local name=$1 entry=$2 commit=$3 old=$1-old new=$1-new savepoints="$WORK/savepoints/$1"
+  mkdir -p "$savepoints" && chmod 777 "$savepoints"
+  start_version "$old" "$RUN-old-$commit" "$entry" "$savepoints"
+  local old_job
+  old_job=$(await_checkpoint "$old")
+  echo "$old: job $old_job is RUNNING with a completed checkpoint"
+  local trigger savepoint="" written status
+  trigger=$(rest "$old" "/jobs/$old_job/stop" '{"targetDirectory":"file:///savepoints","drain":false}' | json "d['request-id']")
+  for _ in $(seq "$TIMEOUT"); do
+    # An application-mode JobManager exits once its job stops, so the savepoint on disk is the fallback.
+    written=$(find "$savepoints" -maxdepth 1 -name "savepoint-*" -type d 2>/dev/null | head -1)
+    if [[ -n $written && -f $written/_metadata ]]; then
+      savepoint="file:/savepoints/$(basename "$written")"
+      break
+    fi
+    status=$(rest "$old" "/jobs/$old_job/savepoints/$trigger" 2>/dev/null | json "d['status']['id']" 2>/dev/null || true)
+    if [[ $status == COMPLETED ]]; then
+      savepoint=$(rest "$old" "/jobs/$old_job/savepoints/$trigger" | json "d['operation'].get('location', '')")
+      [[ -n $savepoint ]] || fail "$old: stop with savepoint failed: $(rest "$old" "/jobs/$old_job/savepoints/$trigger")"
+      break
+    fi
+    sleep 1
+  done
+  [[ -n $savepoint ]] || fail "$old: no savepoint within ${TIMEOUT}s"
+  echo "$old: stopped with savepoint $savepoint"
+  docker rm -f "$RUN-$old-jm" "$RUN-$old-tm" >/dev/null
 
-start_version new "$RUN-new" --fromSavepoint "$savepoint"
-new_job=$(await_checkpoint new)
-restored=$(rest new "/jobs/$new_job/checkpoints" | json "(d['latest'].get('restored') or {}).get('external_path', '')")
-new_log=$(docker logs "$RUN-new-jm" 2>&1)
-grep -m1 "Restoring job .* from Savepoint" <<<"$new_log" || fail "the new JobManager logged no restore"
-[[ $(basename "$restored") == "$(basename "$savepoint")" ]] || fail "new job restored '$restored', not $savepoint"
-echo "ok: new job $new_job restored $savepoint, is RUNNING, and completed a checkpoint"
+  start_version "$new" "$RUN-new" "$entry" "$savepoints" --fromSavepoint "$savepoint"
+  local new_job restored new_log
+  new_job=$(await_checkpoint "$new")
+  restored=$(rest "$new" "/jobs/$new_job/checkpoints" | json "(d['latest'].get('restored') or {}).get('external_path', '')")
+  new_log=$(docker logs "$RUN-$new-jm" 2>&1)
+  grep -m1 "Restoring job .* from Savepoint" <<<"$new_log" || fail "$new: the JobManager logged no restore"
+  [[ $(basename "$restored") == "$(basename "$savepoint")" ]] || fail "$new: restored '$restored', not $savepoint"
+  echo "ok: $name restored $savepoint, is RUNNING, and completed a checkpoint"
+  docker rm -f "$RUN-$new-jm" "$RUN-$new-tm" >/dev/null
+}
+
+# Read on its own descriptor, so that no command in a check reads the job list.
+while read -r -u 3 _ job entry; do
+  check_job "$job" "$entry" "${previous_of[$job]}"
+done 3<<<"$jobs"
+echo "ok: every job restored its running build's savepoint"

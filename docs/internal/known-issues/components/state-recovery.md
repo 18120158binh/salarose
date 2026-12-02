@@ -11,18 +11,9 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
-| REC-KI-04 | Risk | The CI restore test covers event parse only | REC-FR-06 |
 | REC-KI-05 | Risk | No copy of the raw events outlives Kafka's retention | REC-FR-08, REC-FR-13, REC-FR-14, REC-FR-15, REC-NFR-03 |
 | REC-KI-06 | Risk | No deploy checks the age of the last completed checkpoint before it rolls | REC-FR-12 |
-
-## REC-KI-04. The CI restore test covers event parse only
-
-- **Symptom.** A change that breaks the state of customer decision, the profile writer, the state machine, or the outbox passes CI and fails at the deploy's restore.
-- **Cause.** The job `flink-restore` in `.github/workflows/pr-checks.yml` runs `event-processor/scripts/restore-check.sh`, whose entry class is fixed to `com.cdp.platform.jobs.eventparser.EventParseJob`.
-- **Evidence.** Read from the workflow and the script at `a29730c`.
-- **Fix direction.** Run the same check for every job with state, each restoring its own production savepoint.
-
-Tracked in #109.
+| REC-KI-07 | Risk | The CI restore test restores the base branch's savepoints, not production's | REC-FR-06 |
 
 ## REC-KI-05. No copy of the raw events outlives Kafka's retention
 
@@ -39,3 +30,10 @@ Tracked in #110.
 - **Cause.** The `deploy` skill (`.agents/skills/deploy/SKILL.md`) checks after the rollout that checkpoints complete. Nothing before the rollout reads the last completed checkpoint's time. `infra/k8s/apps/monitoring/pipeline-alerts.yaml` alerts on failed checkpoints, not on their age at a deploy.
 - **Evidence.** Read from the skill and the manifests at `218536f`.
 - **Fix direction.** Before the rollout, read each job's latest completed checkpoint from the Flink REST API (`/jobs/<id>/checkpoints`), and stop the deploy when it is older than 1 hour.
+
+## REC-KI-07. The CI restore test restores the base branch's savepoints, not production's
+
+- **Symptom.** A change that the base branch's build restores, but the image running in production does not, passes CI and fails at the deploy's restore.
+- **Cause.** The overlay on the deploy branch tags `flink-jobs` with `sha-d6d59d45c02c`, built before this repository's history began. `event-processor/scripts/restore-check.sh` cannot check out that commit, so for every job it warns and builds the old image from `BASE_REF` instead. CI then proves base to head, not production to head.
+- **Evidence.** The `flink-restore` log of PR #176 (run 46809175413) warns for all five jobs and restores from `49c5bc5`.
+- **Fix direction.** The next deploy from this history tags an image whose commit is in the repository, and the check then builds each job's running image again.
