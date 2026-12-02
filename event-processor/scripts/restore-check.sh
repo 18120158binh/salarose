@@ -156,7 +156,7 @@ docker exec -i "$RUN-pg" psql -q -v ON_ERROR_STOP=1 -U postgres -d auroracy <"$R
 # Every topic a job reads, under the jobs' default names.
 for topic in snowplow.good.events.restore ingestion-api-events snowplow-parsed snowplow-parsed-dead-letters \
   customer-profile-mutations journey-engine-matched-events journey-engine-segment-checks \
-  segment-membership-changes journey-engine-outbound-noti; do
+  segment-membership-changes journey-engine-outbound-noti identity-merges; do
   for _ in $(seq 30); do
     docker exec "$RUN-kafka" /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create \
       --if-not-exists --topic "$topic" >/dev/null 2>&1 && break
@@ -222,6 +222,9 @@ await_checkpoint() {
     sleep 1
   done
   docker logs "$RUN-$version-jm" 2>&1 | tail -30 >&2
+  # A task's own exception, such as a source that cannot read its topic, is in the TaskManager log.
+  echo "--- $version TaskManager: last exceptions" >&2
+  docker logs "$RUN-$version-tm" 2>&1 | grep -E "Exception|Caused by" | tail -20 >&2 || true
   fail "$version completed no checkpoint within ${TIMEOUT}s"
 }
 
