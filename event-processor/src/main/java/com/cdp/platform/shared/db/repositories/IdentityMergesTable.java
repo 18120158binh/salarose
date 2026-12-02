@@ -13,6 +13,9 @@ import com.cdp.platform.shared.utils.JacksonMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import org.jooq.Field;
+import org.jooq.Table;
+import org.jooq.impl.DSL;
 
 /**
  * The table {@code identity_merges} of the identity graph (decision 0060). One
@@ -29,6 +32,9 @@ public final class IdentityMergesTable {
     public static final String CAUSE_EVENT_TIMESTAMP = "cause_event_timestamp";
     public static final String LINKING_IDENTIFIERS = "linking_identifiers";
     public static final String MERGED_AT = "merged_at";
+
+    static final Table<?> TABLE = DSL.table(DSL.name(TABLE_NAME));
+    static final Field<String> RETIRED = DSL.field(DSL.name(TABLE_NAME, RETIRED_CANON_ID), String.class);
 
     public static final String INSERT_SQL = """
         INSERT INTO %s (%s, %s, %s, %s, %s, %s, %s)

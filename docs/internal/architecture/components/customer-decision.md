@@ -8,7 +8,7 @@ area: event-processor
 tags: [rules, metrics, predicates, flink, journeys]
 created: 2026-10-14
 updated: 2026-12-02
-version: 2.4
+version: 2.5
 known_issues: ../../known-issues/components/customer-decision.md
 ---
 
@@ -411,7 +411,7 @@ The defaults below are configurable. [Configuration](../../operations/configurat
 | In | `customer_profiles` | The profile fields that a candidate's conditions name, matched on `cdp_uuid` by the `user_id`, else by the `user_id` that `identity_identifiers` holds for the person's `canon_id`, else no profile. A blank `user_id` is none. No profile gives an empty profile. |
 | In | `customer_attributes` | The imported fields that a candidate's conditions name, by `customer_key` equal to the `user_id` the `customer_profiles` lookup uses, and `source_id`. The [import metric pass](import-metric-pass.md) is its only writer. No row gives no value. |
 | In | `identity_identifiers` | The `user_id` of the person's `canon_id`, for the profile lookup of an event without one |
-| Out | Kafka `customer-profile-mutations` | Mutation, key `canon_id` |
+| Out | Kafka `customer-profile-mutations` | Mutation, or a retire mutation after a merge, key `canon_id` |
 | Out | Kafka `journey-engine-matched-events` | Trigger, key `canon_id` + U+001F + `campaign_id` |
 
 A rule row in `campaign_nodes` carries the `graph_version` of the save that wrote it, its trigger event in `trigger_json`, its conditions in `conditions_json`, and a multi-branch check's branches in `paths_json`, in the shapes the [journey builder](../../features/journey-builder.md#saved-format) saves. The job skips and logs a condition split row with a trigger event or without a behavior condition.
@@ -439,6 +439,21 @@ A mutation:
 ```
 
 Each metric carries its whole series, not a delta, so a consumer can replace the stored series. A bucket has `size` (`MINUTE`, `HOUR`, or `DAY`), `start` in epoch milliseconds, and `count`. It has the other fields its function needs: `sum` and `valueCount`, the number of numeric values, `min` and `max`, `newest` (up to two objects with `eventId`, `eventTime`, and `value`), `distinct`, or `quantiles`. `distinct` and `quantiles` are base64 strings that only customer decision reads.
+
+A retire mutation tells the [profile writer](profile-writer.md) to remove the stored series of a `canon_id` that a merge retired ([identity merges](identity/identity-merges.md#fold-stored-metrics), IMG-FR-07). Its key and `canonId` are the retired `canon_id`. It carries `kind` `retire`, the merge's `mergeId`, and `winningCanonId`. It changes no series, so `metrics` is empty and `behaviorVersion` and `eventTime` are 0. A mutation without `kind` carries series, as above.
+
+```json
+{
+	"schemaVersion": 1,
+	"canonId": "2f6a1c9e-0000-3000-8000-000000000001",
+	"behaviorVersion": 0,
+	"eventTime": 0,
+	"metrics": [],
+	"kind": "retire",
+	"mergeId": "5b1d6f0e-8c3a-3e2f-9d41-0a7c2e9b4f13",
+	"winningCanonId": "7e9d0c1b-0000-3000-8000-000000000000"
+}
+```
 
 A trigger:
 

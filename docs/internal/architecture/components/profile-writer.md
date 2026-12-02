@@ -7,8 +7,8 @@ implementation: partial
 area: event-processor
 tags: [metrics, postgres, projection, kafka]
 created: 2026-10-14
-updated: 2026-11-17
-version: 3.1
+updated: 2026-12-02
+version: 3.2
 known_issues: ../../known-issues/components/profile-writer.md
 ---
 
@@ -117,6 +117,7 @@ The writer reads the changes no faster than the cap of PRW-NFR-06, so a backlog,
 | PRW-FR-15 | Mutations read but not yet flushed must be in the writer's checkpointed state. A restart must neither lose them nor write an older series over a newer one. |
 | PRW-FR-16 | The writer must store each mutation's rebuild epoch as the row's `last_rebuild_epoch`, and must compare row versions epoch first. A mutation with a higher epoch replaces the row whatever its behavior version. No step may rewrite `user_metrics` in bulk after a rebuild. The owner decided this on 2026-11-17 (#121). |
 | PRW-FR-17 | `user_metrics` must hold one row per (`canon_id`, `metric_id`), and a flush must write the whole series. The owner decided this on 2026-11-17 (#129). |
+| PRW-FR-18 | On a retire mutation, the writer must remove every `user_metrics` row of the retired `canon_id` once `identity_merges` records its merge, and must never write a row for a `canon_id` that `identity_merges` records as retired, so that a replayed or delayed mutation cannot bring a row back ([IMG-FR-07](identity/identity-merges.md#functional-requirements)). A retire mutation for a `canon_id` that no merge retired removes nothing. |
 
 ## Non-functional requirements
 
@@ -135,6 +136,7 @@ The writer reads the changes no faster than the cap of PRW-NFR-06, so a backlog,
 | Direction | Interface | Contract |
 |---|---|---|
 | In | Kafka `customer-profile-mutations` | Mutation, key `canon_id`. See [customer decision](customer-decision.md#interfaces). |
+| In | `identity_merges` | The retired `canon_id` values, read in the same statement as each write. See [identity merges](identity/identity-merges.md). |
 | Out | `user_metrics` | One row per (`canon_id`, `metric_id`): `series_clock`, `buckets` as JSON in the mutation's shape, `last_behavior_version`, `last_rebuild_epoch`, `updated_at`. See [the data model](../data-model.md). |
 | In | Kafka `segment-membership-changes` | Membership change: `canon_id`, `segment_id`, `entered` or `exited`, the `event_id` that caused it, and the event time. Key `canon_id`. See [customer decision](customer-decision.md#interfaces). |
 | Out | `segment_members` | One row per current member: `segment_id`, `canon_id`, and `since`, the event time of the `entered` change. Primary key (`segment_id`, `canon_id`). See [the data model](../data-model.md). |
@@ -154,6 +156,9 @@ The table has no event context JSON. Each row holds at most the buckets that cus
 | A row the database rejects for its data | Skip that row, log it, and count it. The writer keeps running. |
 | Older row version | Ignore the row. |
 | Duplicate mutation | Ignore the row, because its version is not higher. |
+| Mutation for a retired `canon_id` | Write nothing (PRW-FR-18). |
+| Retire mutation without `mergeId`, or a mutation of a kind the writer does not know | Skip it and log it. |
+| Retire mutation for a `canon_id` no merge retired, or the same retire twice | Remove nothing more. |
 | Restart | Restore the held rows and the offsets from the last checkpoint, and replay from there. Without a checkpoint, replay from the earliest offset. |
 | Membership change does not decode, has no `canon_id` or `segment_id`, has a change other than `entered` or `exited`, or is an `entered` change with no `event_time` | Skip it and log it. |
 | Membership change the database rejects, such as a `segment_id` that is not a segment id | Skip it, log it, and count it. The writer keeps running. |
@@ -185,6 +190,8 @@ The table has no event context JSON. Each row holds at most the buckets that cus
 - Given the coalescing window set to 10 s, then the writer writes each row at most once per 10 s. Given no setting, then the writer writes each row at most once per checkpoint, 30 s. (PRW-NFR-07)
 - Given a row at epoch 0 and behavior version 40, when a mutation at epoch 1 and behavior version 12 flushes, then the row holds the epoch-1 series. When a mutation at epoch 0 and version 41 arrives after it, then the row is unchanged. (PRW-FR-16)
 - Given a mutation that changes one bucket of a series, then the flush writes one row with the whole series. (PRW-FR-17)
+- Given `user_metrics` rows for `C1` and a merge that retires `C1` into `C2`, when the retire mutation for `C1` arrives and then a replayed mutation for `C1`, then `user_metrics` holds no row for `C1` and keeps the rows of `C2`. (PRW-FR-18)
+- Given rows for `C1` and no merge that retires `C1`, when a retire mutation for `C1` arrives, then the rows stay. (PRW-FR-18)
 
 ## Open questions
 

@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -33,6 +34,8 @@ class UserMetricRepositoryTest {
     private static final Path SCHEMA_SQL = Path.of("..", "infra", "db", "schema.sql");
     private static final Pattern CREATE_TABLE = Pattern
         .compile("CREATE TABLE IF NOT EXISTS user_metrics \\((.*?)\\n\\s*\\);", Pattern.DOTALL);
+    private static final Pattern IDENTITY_MERGES = Pattern
+        .compile("CREATE TABLE IF NOT EXISTS identity_merges \\((.*?)\\n\\);", Pattern.DOTALL);
     private static final Pattern ALIAS = Pattern.compile(" as \"[^\"]+\"");
     private static final Pattern QUOTED_IDENTIFIER = Pattern.compile("\"([^\"]+)\"");
 
@@ -95,6 +98,12 @@ class UserMetricRepositoryTest {
 
     private static UserMetric row(String metricId, long behaviorVersion) {
         return new UserMetric("customer-42", metricId, 0L, List.of(ONE_MINUTE), behaviorVersion);
+    }
+
+    @Test
+    void retireDeleteAndUpsertGuardNameOnlyColumnsTheSchemaDefines() throws IOException {
+        assertEquals(Set.of(), missingFromSchema(identifiers(UserMetricRepository.deleteRetiredQuery().getSQL())));
+        assertTrue(UserMetricRepository.upsertQuery().getSQL().contains("\"identity_merges\""));
     }
 
     @Test
@@ -165,17 +174,26 @@ class UserMetricRepositoryTest {
             .map(identifier -> identifier.group(1))
             .collect(Collectors.toCollection(LinkedHashSet::new));
         identifiers.remove("user_metrics");
+        // The guard against a retired canon_id reads the merges of the identity graph.
+        identifiers.remove("identity_merges");
         return identifiers;
     }
 
     private static Set<String> missingFromSchema(Set<String> columns) throws IOException {
-        Set<String> defined = Arrays
-            .stream(userMetricsTable().split("(?i)primary key")[0].split("\\n"))
+        Set<String> defined = columnsOf(userMetricsTable().split("(?i)primary key")[0]);
+        Matcher merges = IDENTITY_MERGES.matcher(Files.readString(SCHEMA_SQL));
+        assertTrue(merges.find(), "schema.sql has no CREATE TABLE for identity_merges");
+        defined.addAll(columnsOf(merges.group(1)));
+        return columns.stream().filter(column -> !defined.contains(column)).collect(Collectors.toSet());
+    }
+
+    private static Set<String> columnsOf(String body) {
+        return Arrays
+            .stream(body.split("\\n"))
             .map(String::trim)
             .filter(line -> !line.isEmpty())
             .map(line -> line.split("\\s+")[0])
-            .collect(Collectors.toSet());
-        return columns.stream().filter(column -> !defined.contains(column)).collect(Collectors.toSet());
+            .collect(Collectors.toCollection(HashSet::new));
     }
 
     private static String userMetricsTable() throws IOException {
