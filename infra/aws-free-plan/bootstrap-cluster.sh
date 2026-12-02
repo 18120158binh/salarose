@@ -191,6 +191,12 @@ existing_or_new cdp studio-env SESSION_SECRET "$tmp/session"
 kubectl -n cdp create secret generic studio-env --dry-run=client -o yaml \
 	--from-file=OIDC_CLIENT_SECRET="$tmp/oidc" --from-file=SESSION_SECRET="$tmp/session" | apply_secret
 
+# The password of the ingestion service's Postgres role, which CloudNativePG sets from this secret (decision 0057).
+# Hex, so the service's DATABASE_URL needs no escaping. It must exist before the sync that adds the role's grants.
+existing_or_new cdp cdp-pg-ingest password "$tmp/ingest-db"
+kubectl -n cdp create secret generic cdp-pg-ingest --type=kubernetes.io/basic-auth --dry-run=client -o yaml \
+	--from-literal=username=ingest --from-file=password="$tmp/ingest-db" | apply_secret
+
 # oauth2-proxy takes a cookie secret of 16, 24, or 32 bytes; 16 random bytes hex-encode to 32.
 client_secret "$FLINK_UI_CLIENT_ID" "$tmp/flink-ui-oidc"
 existing_or_new cdp flink-ui-auth cookie-secret "$tmp/flink-ui-cookie" 16

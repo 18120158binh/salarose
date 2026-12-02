@@ -3,7 +3,8 @@
 # migrated from infra/db/migrations by Flyway with the image and command of the migration Job
 # (infra/k8s/data/db-migrate.yaml) and owned by cdp, and store_import, built from infra/db/import-store/schema.sql
 # and owned by cdp_import, the way the Job import-store-ddl builds it. Needs docker, and a Postgres whose superuser
-# postgres signs in without a password. It drops and recreates both databases and the roles cdp and cdp_import.
+# postgres signs in without a password. It drops and recreates both databases and the roles cdp, cdp_import, and
+# ingest, which the cluster cdp-pg creates from its managed roles (infra/k8s/data/postgres.yaml) and V0009 grants to.
 #
 #   docker run -d --name store-pg -p 55434:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
 #   STORE_TEST_PG_PORT=55434 bash event-processor/scripts/store-test-db.sh
@@ -35,8 +36,10 @@ DROP DATABASE IF EXISTS store_main;
 DROP DATABASE IF EXISTS store_import;
 DROP ROLE IF EXISTS cdp;
 DROP ROLE IF EXISTS cdp_import;
+DROP ROLE IF EXISTS ingest;
 CREATE ROLE cdp LOGIN REPLICATION;
 CREATE ROLE cdp_import LOGIN;
+CREATE ROLE ingest LOGIN;
 CREATE DATABASE store_main OWNER cdp;
 CREATE DATABASE store_import OWNER cdp_import;
 SQL

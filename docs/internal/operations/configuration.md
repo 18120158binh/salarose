@@ -229,6 +229,17 @@ PLATFORM_TOOLS='[{"id":"grafana","name":"Grafana","purpose":"Dashboards","url":"
 
 Studio checks each tool at most once per 15 seconds per app process, with a 3-second timeout. The rules for each kind are in the [platform console contract](../features/platform-console.md#health-of-a-tool).
 
+## ingest
+
+The data ingestion service ([decision 0057](../architecture/decisions/0057-run-the-data-ingestion-api-as-its-own-service.md)) serves the `/v1` routes of the data ingestion API and the data import's batch API. Until the cut-over routes `/v1` to it, `studio` serves them, and both read the same variables. The service reads `INGESTION_KAFKA_BROKERS`, `KAFKA_BUSINESS_EVENTS_TOPIC`, `KAFKA_INGESTION_API_TOPIC`, the `INGESTION_KAFKA_SSL` and `INGESTION_KAFKA_SASL_*` settings, `INGESTION_RATE_LIMIT_PER_SECOND`, and `IMPORTS_BUCKET` with the rules in the [studio](#studio) table. The rate limit counts per service replica, so with N replicas set it to the intended total divided by N.
+
+| Variable | Required | Example | Rules |
+|---|---|---|---|
+| `DATABASE_URL` | Yes | `postgresql://ingest:<password>@cdp-pg-rw.cdp.svc:5432/auroracy` | Connect as the role `ingest`, which may read the source keys, the event catalog, and the import scopes and record types, and write import runs. No default. |
+| `PORT` | No | `8080` | The TCP port the service listens on. Default `8080`. Any value that is not a port from 1 to 65535 stops the service at start. |
+
+The role `ingest` takes its password from the secret `cdp-pg-ingest` in `cdp`, of type `kubernetes.io/basic-auth` with `username: ingest` and a `password`. The aws-free-plan bootstrap creates it and keeps it on a rerun. Create it before the first sync that carries the role's grants, because the migration that grants them fails while the role does not exist. CloudNativePG creates the role apart from the sync, so that first sync can still run the migration before the role exists. The migration Job then fails and the previous release keeps running. Once the cluster's `status.managedRolesStatus` lists `ingest` as reconciled, sync again.
+
 ## Data import
 
 Data import is being built ([data import](../features/data-import.md)). A setting with a variable name is read under that name. The others have no reader yet: the lane that builds one names the variable and replaces its row here with the variable, its default, and its rules.

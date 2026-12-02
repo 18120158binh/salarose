@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest
+  annotations:
+    argocd.argoproj.io/sync-wave: "23"
+spec:
+  selector:
+    app.kubernetes.io/name: ingest
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest
+  annotations:
+    argocd.argoproj.io/sync-wave: "23"
+spec:
+  # The rate limit counts per replica (decision 0048). With N replicas, set INGESTION_RATE_LIMIT_PER_SECOND to the
+  # intended total divided by N (DIA-NFR-02).
+  replicas: 1
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ingest
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ingest
+    spec:
+      nodeSelector:
+        cdp.io/pool: compute
+      # preStop's sleep lets the endpoint removal reach the Service before SIGTERM, then the server drains the
+      # requests in flight. The grace period covers both.
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: ingest
+          image: cdp/ingest:IMAGE_TAG
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # The role ingest may read the source keys and the catalog and write import runs, and nothing else
+            # (decision 0057). Its password is hex, so it needs no escaping in the URI.
+            - name: INGEST_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cdp-pg-ingest
+                  key: password
+            - name: DATABASE_URL
+              value: postgresql://ingest:$(INGEST_DB_PASSWORD)@cdp-pg-rw.cdp.svc:5432/auroracy
+            - name: INGESTION_KAFKA_BROKERS
+              value: cdp-kafka-bootstrap.cdp.svc:9092
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "10"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi

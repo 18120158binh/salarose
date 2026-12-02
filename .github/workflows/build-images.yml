@@ -19,7 +19,7 @@ on:
       images:
         description: Images to build and roll out. "changed" builds those whose inputs differ from the deployed tag.
         type: choice
-        options: [all, flink-jobs, studio, batch-jobs, changed]
+        options: [all, flink-jobs, studio, batch-jobs, ingest, changed]
         default: all
 
 permissions:
@@ -45,6 +45,7 @@ jobs:
       flink-jobs: ${{ steps.detect.outputs.flink-jobs }}
       studio: ${{ steps.detect.outputs.studio }}
       batch-jobs: ${{ steps.detect.outputs.batch-jobs }}
+      ingest: ${{ steps.detect.outputs.ingest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,8 +64,9 @@ jobs:
             [flink-jobs]="event-processor"
             [studio]="studio shared package.json pnpm-lock.yaml pnpm-workspace.yaml"
             [batch-jobs]="event-processor"
+            [ingest]="ingest shared package.json pnpm-lock.yaml pnpm-workspace.yaml"
           )
-          for image in flink-jobs studio batch-jobs; do
+          for image in flink-jobs studio batch-jobs ingest; do
             # An image the overlay does not list has no ECR repository or tag line to roll out yet.
             if ! grep -qx "  - name: cdp/$image" "$OVERLAY"; then
               build=false reason="the overlay does not list cdp/$image"
@@ -164,14 +166,35 @@ jobs:
           docker build -t "$REGISTRY/cdp/studio:$tag" -f studio/Dockerfile .
           docker push "$REGISTRY/cdp/studio:$tag"
 
+  # The data ingestion API (decision 0057). The image build runs the service's tests and type check.
+  ingest:
+    needs: changes
+    if: needs.changes.outputs.ingest == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push the ingest image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          tag="sha-${GITHUB_SHA::12}"
+          docker build -t "$REGISTRY/cdp/ingest:$tag" -f ingest/Dockerfile .
+          docker push "$REGISTRY/cdp/ingest:$tag"
+
   # GitOps delivery: CI never touches the cluster. It records the new tag in git, and Argo CD rolls it out:
   # a rolling update for studio, and a savepoint upgrade for each Flink job. Each image that built rolls out on
   # its own, so a failed build of one does not hold back the other.
   deploy:
-    needs: [flink-jobs, studio, batch-jobs]
+    needs: [flink-jobs, studio, batch-jobs, ingest]
     if: >-
       ${{ !cancelled() && (needs.flink-jobs.result == 'success' || needs.studio.result == 'success'
-      || needs.batch-jobs.result == 'success') }}
+      || needs.batch-jobs.result == 'success' || needs.ingest.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -188,6 +211,7 @@ jobs:
           FLINK_JOBS: ${{ needs.flink-jobs.result }}
           STUDIO: ${{ needs.studio.result }}
           BATCH_JOBS: ${{ needs.batch-jobs.result }}
+          INGEST: ${{ needs.ingest.result }}
         run: |
           tag="sha-${GITHUB_SHA::12}"
           overlay=infra/k8s/envs/aws-free-plan/kustomization.yaml
@@ -195,6 +219,7 @@ jobs:
           if [ "$FLINK_JOBS" = success ]; then built+=(flink-jobs); fi
           if [ "$STUDIO" = success ]; then built+=(studio); fi
           if [ "$BATCH_JOBS" = success ]; then built+=(batch-jobs); fi
+          if [ "$INGEST" = success ]; then built+=(ingest); fi
           for image in "${built[@]}"; do
             sed -i -E "\|^  - name: cdp/$image$|,/^    newTag: /s/^(    newTag: ).*/\1$tag/" "$overlay"
             test "$(grep -A2 -x "  - name: cdp/$image" "$overlay" | grep -cx "    newTag: $tag")" -eq 1

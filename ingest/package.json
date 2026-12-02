@@ -1,0 +1,19 @@
+{
+  "name": "ingest",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=cjs --external:pg-native --outfile=dist/server.cjs",
+    "test": "node --import tsx --test \"src/**/__tests__/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "esbuild": "0.25.5",
+    "tsx": "4.19.4",
+    "typescript": "^5"
+  }
+}

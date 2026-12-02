@@ -92,7 +92,10 @@ DROP DATABASE IF EXISTS $IMPORT_DB;
 DROP ROLE IF EXISTS cdp;
 DROP ROLE IF EXISTS import_reader;
 DROP ROLE IF EXISTS cdp_import;
+DROP ROLE IF EXISTS ingest;
 CREATE ROLE cdp LOGIN REPLICATION;
+-- The ingestion service's role, as the cluster cdp-pg creates it from its managed roles (infra/k8s/data/postgres.yaml).
+CREATE ROLE ingest LOGIN;
 $(for db in $DBS; do echo "CREATE DATABASE $db OWNER cdp;"; done)
 -- The import store's roles, as the cluster cdp-import-pg creates them (infra/k8s/data/import-store.yaml).
 CREATE ROLE cdp_import LOGIN;
@@ -118,6 +121,24 @@ sql cdp mig_reference <"$DB_DIR/schema.sql" >/dev/null
 diff -u <(dump mig_reference) <(dump mig_fresh) >"$WORK/drift.diff" || {
   cat "$WORK/drift.diff"; fail "the migrations and infra/db/schema.sql build different schemas (- schema.sql, + migrations)"; }
 pass "migrations match schema.sql"
+
+# Decision 0057: the ingestion service's role reads the source keys, the catalog, and the import scopes and record
+# types, creates and confirms import runs, and holds no other privilege on any table.
+grants=$(sql postgres mig_fresh <<'GRANTS'
+SELECT string_agg(c.relname || ':' || p.privs, ' ' ORDER BY c.relname)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+CROSS JOIN LATERAL (
+  SELECT string_agg(priv, ',' ORDER BY priv) AS privs
+  FROM unnest(ARRAY['DELETE', 'INSERT', 'SELECT', 'TRUNCATE', 'UPDATE']) AS priv
+  WHERE has_table_privilege('ingest', c.oid, priv)
+) p
+WHERE c.relkind IN ('r', 'p', 'v', 'm') AND p.privs IS NOT NULL
+GRANTS
+)
+[[ $grants == "import_record_type_versions:SELECT import_record_types:SELECT import_runs:INSERT,SELECT,UPDATE import_source_scopes:SELECT ingestion_source_keys:SELECT user_events:SELECT" ]] ||
+  fail "ingest holds '$grants'"
+pass "ingest reads the source keys, the catalog, and the import scopes, and writes only import runs"
 
 # PRW-FR-08 to PRW-FR-12: the profile writer's own statement, read from the file the job loads, on the migrated schema.
 APPLY_SQL="$ROOT/event-processor/src/main/resources/sql/segment_members_apply_change.sql"
