@@ -11,19 +11,9 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
-| REC-KI-03 | Risk | Savepoints sit in an unversioned bucket | REC-FR-04, REC-FR-11 |
 | REC-KI-04 | Risk | The CI restore test covers event parse only | REC-FR-06 |
 | REC-KI-05 | Risk | No copy of the raw events outlives Kafka's retention | REC-FR-08, REC-FR-13, REC-FR-14, REC-FR-15, REC-NFR-03 |
 | REC-KI-06 | Risk | No deploy checks the age of the last completed checkpoint before it rolls | REC-FR-12 |
-
-## REC-KI-03. Savepoints sit in an unversioned bucket
-
-- **Symptom.** A savepoint deleted or overwritten by mistake cannot be restored.
-- **Cause.** Every job writes savepoints under `s3://<bucket>/flink/<job>/savepoints` in the deployment's one bucket. `infra/aws-free-plan/terraform/modules/drop-zone-lifecycle/main.tf` states that the bucket is unversioned, and that versioning would keep rewritten import files, which DIM-NFR-08 forbids.
-- **Evidence.** Read from the job manifests and the Terraform module at `a29730c`.
-- **Fix direction.** A versioned bucket, or prefix with its own lifecycle, for savepoints only, so the drop zone stays unversioned.
-
-Tracked in #108.
 
 ## REC-KI-04. The CI restore test covers event parse only
 

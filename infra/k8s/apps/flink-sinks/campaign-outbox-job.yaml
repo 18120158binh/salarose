@@ -7,7 +7,7 @@ metadata:
 spec:
   flinkConfiguration:
     execution.checkpointing.dir: s3://BUCKET/flink/campaign-outbox-job/checkpoints
-    execution.checkpointing.savepoint-dir: s3://BUCKET/flink/campaign-outbox-job/savepoints
+    execution.checkpointing.savepoint-dir: s3://SAVEPOINT_BUCKET/campaign-outbox-job
     high-availability.storageDir: s3://BUCKET/flink/campaign-outbox-job/ha
   job:
     entryClass: com.cdp.platform.jobs.outbox.CampaignOutboxJob
