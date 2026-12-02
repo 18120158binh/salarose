@@ -5,7 +5,6 @@ import java.util.Map;
 
 import com.cdp.platform.shared.config.DatabaseConfig;
 import com.cdp.platform.shared.config.EnvironmentSettings;
-import com.cdp.platform.shared.models.db.IdentityGraphRow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,24 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 class IdentityGraphRepositoryTest {
-
-    @Test
-    void anonymousEventAfterALoginInOneBatchKeepsTheUserId() {
-        IdentityGraphRow merged = IdentityGraphRepository
-            .mergeInOrder(new IdentityGraphRow("d1", "u1", "canon-of-u1"),
-                new IdentityGraphRow("d1", null, "canon-of-u1"));
-
-        assertEquals(new IdentityGraphRow("d1", "u1", "canon-of-u1"), merged);
-    }
-
-    @Test
-    void laterEventInOneBatchSetsTheUserIdAndCanonId() {
-        IdentityGraphRow merged = IdentityGraphRepository
-            .mergeInOrder(new IdentityGraphRow("d1", "u1", "canon-of-u1"),
-                new IdentityGraphRow("d1", "u2", "canon-of-u2"));
-
-        assertEquals(new IdentityGraphRow("d1", "u2", "canon-of-u2"), merged);
-    }
 
     @Test
     void thePoolOpensOnThePrimary() {

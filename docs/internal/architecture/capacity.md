@@ -227,7 +227,7 @@ The sizing and the load test read these. All exist today except the lakehouse si
 | Interface | What capacity work reads |
 |---|---|
 | The collector | The accepted event rate. |
-| Tables on the event path: `identity_graph`, `event_volume`, `user_metrics`, `user_campaign_state_transitions` | Rows written per second, and WAL per row from the database's per-statement WAL statistics. For a coalesced table, also the distinct rows per window. [The data model](data-model.md) says which job writes each. |
+| Tables on the event path: `identity_identifiers`, `identity_sets`, `identity_merges`, `event_volume`, `user_metrics`, `user_campaign_state_transitions` | Rows written per second, and WAL per row from the database's per-statement WAL statistics. For a coalesced table, also the distinct rows per window. [The data model](data-model.md) says which job writes each. |
 | `segment_members`, once built, and the tables of the governed passes | Nothing per event. The paced writers' budgets stand for them. |
 | The CDC publications and their replication slots | Which tables each publication covers, each slot's held WAL and status. [The data model](data-model.md#publications-for-cdc) lists them. |
 | The database | Its current WAL position, its cap on slot WAL, its maximum WAL size, and each table's replica identity. |

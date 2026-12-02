@@ -7,7 +7,7 @@ implementation: partial
 area: event-processor
 tags: [segments, batch, data-import, postgres]
 created: 2026-11-08
-updated: 2026-11-14
+updated: 2026-12-02
 version: 0.1
 known_issues: ../../known-issues/components/segment-membership-pass.md
 ---
@@ -43,8 +43,8 @@ Out of scope:
 | Term | Meaning |
 |---|---|
 | Customer key | A shop's customer id, as imported. It equals, byte for byte, the `user_id` the trackers send for that customer. |
-| Tracked person | A person that `identity_graph` holds a `user_id` for. |
-| Imported-only customer | A customer key that has a row in `customer_attributes` and that no `identity_graph` row holds as a `user_id`. |
+| Tracked person | A person whose identity set holds a `user_id` in `identity_identifiers`. |
+| Imported-only customer | A customer key that has a row in `customer_attributes` and that no `identity_identifiers` row of type `user_id` holds. |
 | `as_of` | The time the pass starts. Every evaluation in one pass uses it as the time of evaluation. |
 | Scheduled time | The time each night at which the pass starts to wait for the metric pass. It is configurable. |
 | Tonight's metric pass | The `import_metric_passes` row with the latest `as_of` in the 24 hours up to and including the scheduled time. |
@@ -60,7 +60,7 @@ The data-import metric pass finishes at 03:20 and publishes `orders.spend_90d = 
 - "Big spenders" passes. The key was not a member last night, so the pass inserts (`SEG-8c2e51a09b7d3f46`, `0912345678`, 03:21).
 - "Hanoi cart builders" fails, because a behavior condition sees no events, so `COUNT` is 0.
 
-Two weeks later the customer logs in on the website, and `identity_graph` gains `user_id` `0912345678`. Customer decision now counts that person at their events. Their first event records a flag for each segment and starts no journey, so a campaign that starts on "Big spenders" does not start for them then. That night the pass deletes every row of the key from `segment_import_members`.
+Two weeks later the customer logs in on the website, and `identity_identifiers` gains `user_id` `0912345678`. Customer decision now counts that person at their events. Their first event records a flag for each segment and starts no journey, so a campaign that starts on "Big spenders" does not start for them then. That night the pass deletes every row of the key from `segment_import_members`.
 
 ```mermaid
 flowchart LR
@@ -79,7 +79,7 @@ flowchart LR
 1. **Wait for imported attributes.** At the scheduled time, find tonight's metric pass. Start once its `state` is `done`. If tonight's metric pass has `failed`, does not exist, or has not reached `done` by the fallback time, start at the fallback time on the attributes already published. The last finished metric pass is the row with the latest `as_of` whose `state` is `done`.
 2. **Open the run record.** Set `as_of` to the start time. If a run record is still `running`, a pass crashed, so set it to `failed`. Insert this pass's run record with `state` `running`, `fallback` true when it started at the fallback time, and the id of the metric pass it reads. That is tonight's metric pass when it reached `done`, else the last finished one, or none.
 3. **Fix the inputs.** Read every segment from `segments` once. Every evaluation in this pass uses these rows. A segment whose `conditions_json` does not parse is skipped. Log it, add its id to the run record's skipped segments, and keep its rows from the last pass unchanged. This is the lead's default, pending owner review.
-4. **Choose the keys.** Take every customer key in `customer_attributes` that no `identity_graph` row holds as a `user_id`.
+4. **Choose the keys.** Take every customer key in `customer_attributes` that no `identity_identifiers` row of type `user_id` holds.
 5. **Evaluate.** For each key and each segment that parsed, evaluate the segment's groups as customer decision evaluates them for a person:
 	- A profile condition reads the key's profile fields as customer decision reads them for a `user_id` equal to the key.
 	- A behavior condition reads an empty snapshot, as for a tracked person with no events. So `COUNT >= 1` fails and `COUNT <= 0` passes.
@@ -140,7 +140,7 @@ A crash resumes from `cursor` once the lease lapses, within 2 minutes. The page 
 
 | Id | Requirement |
 |---|---|
-| SMP-NFR-01 | A night with no change to `customer_attributes`, `segments`, or `identity_graph`, and no date condition that crosses `as_of`, writes no row. |
+| SMP-NFR-01 | A night with no change to `customer_attributes`, `segments`, or `identity_identifiers`, and no date condition that crosses `as_of`, writes no row. |
 | SMP-NFR-02 | The pass writes under the same WAL governor thresholds as the data-import metric pass. Both are configurable. [Configuration](../../operations/configuration.md) names the settings. |
 | SMP-NFR-03 | `segment_import_members` and `segment_membership_passes` join no CDC publication. |
 | SMP-NFR-04 | The fallback time is configurable. |
@@ -153,7 +153,7 @@ A crash resumes from `cursor` once the lease lapses, within 2 minutes. The page 
 |---|---|---|
 | In | `segments` | Every segment's `id` and `conditions_json`, read once at the start of a pass |
 | In | `customer_attributes` | The customer keys, and the imported attributes that profile conditions name. See [data import](../../features/data-import.md). |
-| In | `identity_graph` | Whether a tracked person holds a customer key as its `user_id` |
+| In | `identity_identifiers` | Whether a tracked person holds a customer key as its `user_id` |
 | In | `customer_profiles` | Built-in profile fields, matched on `cdp_uuid` by the customer key, as customer decision matches them by `user_id` |
 | In | `import_metric_passes` | One row per nightly metric pass, with `id`, `as_of`, `state` (`running`, `done`, or `failed`), and `finished_at`. The pass waits for tonight's row to reach `done`. See [the import metric pass](import-metric-pass.md#5-end). |
 | In | `current_member_entries` | One row per publish with **Also include current members**, inserted by studio: `campaign_id`, `graph_version`, `segment_id`, `requested_at`, and `state`. |
@@ -189,7 +189,7 @@ A crash resumes from `cursor` once the lease lapses, within 2 minutes. The page 
 - Given an imported-only customer in Hanoi and a segment `city IN [Hanoi]` and `add_to_cart` `COUNT >= 1` over 7 days, when the pass runs, then the key is not a member. With `add_to_cart` `COUNT <= 0` instead, it is. (SMP-FR-03)
 - Given a datetime condition that compares with the time of evaluation, when the pass runs, then it compares with `as_of`, and a second run with the same `as_of` gives the same result. (SMP-FR-03, SMP-FR-09)
 - Given a member from last night whose attributes did not change, when the pass runs, then its row and its `since` are unchanged, and the pass writes no row for it. (SMP-FR-05, SMP-NFR-01)
-- Given a member customer key that `identity_graph` now holds as a `user_id`, when the pass runs, then every row of the key is deleted. (SMP-FR-06)
+- Given a member customer key that `identity_identifiers` now holds as a `user_id`, when the pass runs, then every row of the key is deleted. (SMP-FR-06)
 - Given a nightly pass that adds a member, then no message reaches `journey-engine-matched-events`, `segment-membership-changes`, or `current-member-entries`. (SMP-FR-07)
 - Given a segment with 3 `segment_members` rows whose `since` is before `requested_at`, 1 whose `since` is after it, and 2 `segment_import_members` rows, when the row runs, then exactly 3 messages reach `current-member-entries`, one per earlier member, each keyed by its `canon_id`, and the row ends `done` with `sent` 3. (SMP-FR-13)
 - Given a segment with 5,000 members, when the row runs, then no second carries more than 1,000 messages. Given WAL below the governor's threshold, then sending pauses. (SMP-FR-14)

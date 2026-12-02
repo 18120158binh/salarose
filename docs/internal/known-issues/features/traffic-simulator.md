@@ -20,6 +20,7 @@ Python paths are relative to `simulator/cdp_sim/`. This version builds smoke, lo
 | SIM-KI-12 | Missing | Bench has no recovery, scaling, state-growth, collector, or outbox run | SIM-FR-23, SIM-FR-25, SIM-FR-26 |
 | SIM-KI-13 | Departure | A bench run confirms output event by event only for event parse | SIM-FR-24 |
 | SIM-KI-14 | Departure | A drain rate runs low by up to a reading and a checkpoint interval | SIM-FR-22 |
+| SIM-KI-15 | Departure | Clean-up no longer finds a run's shoppers, and leaves their identity graph rows | SIM-FR-14 |
 
 ## SIM-KI-03. The report does not reach S3 on aws-free-plan
 
@@ -75,3 +76,10 @@ Python paths are relative to `simulator/cdp_sim/`. This version builds smoke, lo
 - **Symptom.** A bench run's `drain_rate` is the consumed records over the time from the job's `RUNNING` timestamp to the first reading that sees the backlog consumed. A short drain reads low.
 - **Cause.** The bench reads the job's progress from its consumer group's committed offsets, and Flink commits them only when a checkpoint completes, every 30 seconds on aws-free-plan. The bench reads every `--interval` seconds, 5 by default. Each run reports this as `resolution_s`. Transaction markers on a topic that a job writes with exactly-once also count as records.
 - **Fix direction.** Size the backlog so the drain takes many checkpoint intervals, or read the source's own consumed-records metric from Flink's REST API.
+
+## SIM-KI-15. Clean-up no longer finds a run's shoppers, and leaves their identity graph rows
+
+- **Symptom.** `cleanup --apply` after a run finds no shoppers. Their journey transitions found by device id still go, but their metrics and their identity graph rows stay.
+- **Cause.** `simulator/cdp_sim/cleanup.py` pages the run's devices out of `identity_graph`, which the event parse job no longer writes since the identity graph replaced it (decision 0060). The identity graph keeps identifiers and merge records until a person is deleted (IDG-FR-10), and deleting a person is not specified yet, so the graph offers clean-up no way to remove them.
+- **Fix direction.** Page the run's devices out of `identity_identifiers` by `domain_userid` instead, for the roots of the transitions and metrics. Removing their graph rows waits for person deletion.
+

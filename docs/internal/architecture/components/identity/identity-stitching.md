@@ -8,7 +8,7 @@ area: event-processor
 tags: [identity, graph, state, ingestion]
 created: 2026-10-14
 updated: 2026-12-02
-version: 3.0
+version: 3.1
 known_issues: ../../../known-issues/components/identity/identity-stitching.md
 ---
 
@@ -25,7 +25,6 @@ In scope:
 - Resolving `domain_userid` and `user_id` on each event to a `canon_id` through the identity graph.
 - Caching each device's `canon_id`, and moving the cache when the graph records a merge.
 - Publishing the graph's merge records to `identity-merges`.
-- Keeping one row per device in `identity_graph` until its readers move to the identity graph tables.
 
 Out of scope:
 
@@ -62,7 +61,6 @@ flowchart TD
 	known -->|No| graph[Resolve through the identity graph]
 	graph -->|Succeeds| merges[Publish its merge records to identity-merges]
 	merges --> keep[Cache the canon_id and the identifiers, unless a link was refused]
-	keep --> write[Upsert the device's identity_graph row]
 	keep --> out[canon_id on the event]
 	graph -->|Fails| failed[canon_id from the cache, else the derived root; keep nothing]
 	cached --> out
@@ -94,7 +92,7 @@ The identity graph merges two sets by priority: the root with the higher priorit
 
 A resolution does not hold the events of other devices or users. An event that needs one waits for it, and the later events of its device, or of its user for events without a device, wait behind it, so each device's events keep their order. At most 100 resolutions per stitcher subtask run at once. Past that, the stream waits for one of them to finish. A restart resolves again for the first waiting event. A second run of a causing event records no merge and publishes the recorded one again (IDG-FR-09).
 
-A resolution that fails, or that runs past the lookup timeout, is not taken for "no set". The event gets the cached `canon_id` if the cache holds its highest-priority identifier, else that identifier's derived root. Nothing is cached, no merge is recorded, and no `identity_graph` row is written, so the next event resolves again.
+A resolution that fails, or that runs past the lookup timeout, is not taken for "no set". The event gets the cached `canon_id` if the cache holds its highest-priority identifier, else that identifier's derived root. Nothing is cached, and no merge is recorded, so the next event resolves again.
 
 ### Merges reach every device and later stages
 
@@ -104,13 +102,9 @@ When the job starts without a checkpoint, it reads `identity-merges` from its co
 
 Later stages read `identity-merges` and move what they hold under the retired `canon_id`, as [identity merges](identity-merges.md) describes. Events already published keep their `canon_id`.
 
-### Write the durable copy
-
-Each event with a `domain_userid` that resolves through the graph, or whose cached `canon_id` moves to a winner, upserts that device's row in `identity_graph` with the event's `canon_id`. An event without a `user_id` keeps the stored `user_id`. Every write sets `updated_at` to the time of the write. Writes are batched. A batch is written when it is full or 200 ms after its first row, whichever comes first. Operators can change both bounds. A batch that fails is written again one row at a time. A row that the database rejects for its data, with an SQLState of class 22 or 23, is skipped and never written. Any other failure is retried up to 3 times. After the third retry fails, the job fails and replays from its last checkpoint. The events for one device in one batch become one upsert with the same result as upserting them in arrival order: the last event's `canon_id`, and the last non-null `user_id`. Nothing reads `identity_graph` to resolve events.
-
 ### Events without a device
 
-An event with a `user_id` and no `domain_userid` resolves its `user_id` through the graph on every event, and keeps no cache ([decision 0012](../../decisions/0012-resolve-events-without-a-device-from-the-durable-copy.md)). It gets the `canon_id` of the user's set, or the derived root of the `user_id` when the graph does not hold it yet. It writes no `identity_graph` row. A resolution that fails gives the derived root of the `user_id`.
+An event with a `user_id` and no `domain_userid` resolves its `user_id` through the graph on every event, and keeps no cache ([decision 0012](../../decisions/0012-resolve-events-without-a-device-from-the-durable-copy.md)). It gets the `canon_id` of the user's set, or the derived root of the `user_id` when the graph does not hold it yet. A resolution that fails gives the derived root of the `user_id`.
 
 An event with neither identifier skips stitching. It reads nothing, keeps nothing, and keeps a null `canon_id`. No placeholder value stands in for the missing identifiers, so these events do not all land in one partition.
 
@@ -132,10 +126,10 @@ Write `U(x)` for the derived root of `x`.
 | IDS-FR-03 | Ties between roots of equal priority must go to the root that sorts first as a string. |
 | IDS-FR-04 | Resolution must return the `canon_id` of the `user_id`'s set when the event has one, else of the `domain_userid`'s set, else null. |
 | IDS-FR-05 | An event whose identifiers are not all in the device's cache must resolve through the identity graph. |
-| IDS-FR-06 | Each event with a `domain_userid` that resolves through the graph, or whose cached `canon_id` moves, must upsert one `identity_graph` row for that `domain_userid` with its `canon_id`. An event whose resolution failed writes no row. |
-| IDS-FR-07 | The upsert must not replace a stored `user_id` with null. |
-| IDS-FR-08 | The upsert must set `updated_at` to the time of the write. |
-| IDS-FR-09 | A failed resolution must not stop the stream. The event gets the cached `canon_id` when the cache holds its highest-priority identifier, else that identifier's derived root. Nothing is cached, no merge is recorded, and no row is written. |
+| IDS-FR-06 | Withdrawn. The job no longer writes `identity_graph`; its readers read the identity graph tables ([decision 0060](../../decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)). |
+| IDS-FR-07 | Withdrawn with IDS-FR-06. |
+| IDS-FR-08 | Withdrawn with IDS-FR-06. |
+| IDS-FR-09 | A failed resolution must not stop the stream. The event gets the cached `canon_id` when the cache holds its highest-priority identifier, else that identifier's derived root. Nothing is cached and no merge is recorded. |
 | IDS-FR-10 | Every merge record the graph returns, recorded now or by an earlier run of the same event, must be published to `identity-merges`, keyed by the retired `canon_id`. |
 | IDS-FR-11 | A device whose cached `canon_id` a merge read back from `identity-merges` retired must take the winner, following any chain, at its next event. |
 | IDS-FR-12 | Every refused link must be counted by reason and type, and logged with both `canon_id` values, at most one line a minute per reason and type after the first. |
@@ -160,16 +154,14 @@ Write `U(x)` for the derived root of `x`.
 | Read and write | Identity graph tables `identity_identifiers`, `identity_sets`, `identity_merges` | Through the [identity graph](identity-graph.md). See [the data model](../../data-model.md). |
 | Out | Kafka `identity-merges` | One message per merge record, keyed by the retired `canon_id`, at least once. [Identity merges](identity-merges.md#interfaces) defines the message. |
 | In | Kafka `identity-merges` | Read back by every stitcher subtask. A message that does not parse is logged and skipped. |
-| Write | `identity_graph` | One row per `domain_userid`: `user_id`, `canon_id`, `created_at`, `updated_at`. |
 
 ## Failure handling
 
 | Case | Behavior |
 |---|---|
-| The graph's store is unreachable, or a resolution times out | Log a warning. Publish the event with the cached `canon_id` when the cache holds its highest-priority identifier, else that identifier's derived root. Cache nothing, record no merge, and write no row, so the next event resolves again. The stream keeps running. |
+| The graph's store is unreachable, or a resolution times out | Log a warning. Publish the event with the cached `canon_id` when the cache holds its highest-priority identifier, else that identifier's derived root. Cache nothing and record no merge, so the next event resolves again. The stream keeps running. |
 | The graph refuses a link | Count it and log both `canon_id` values. The event gets the `canon_id` the graph returns. The cache does not take the event. |
 | A causing event runs again after a restart | The graph records nothing new and returns the recorded merges. They are published again with the same `merge_id`. |
-| `identity_graph` rejects a row for its data | Skip that row, log it, and count it. The stream keeps running. |
 | A message on `identity-merges` does not parse | Log it and skip it. |
 | Restart | Caches and the merges read back are restored from the checkpoint. Without one, caches start empty and every device reads the graph. |
 
@@ -178,16 +170,15 @@ Write `U(x)` for the derived root of `x`.
 - Given an empty graph, when `domain_userid = d1` arrives, then `canon_id` is `U(d1)`. (IDS-FR-01)
 - Given `d1` resolved to `U(d1)`, when `d1` arrives with `user_id = u1`, then `canon_id` is `U(u1)`, `identity-merges` gets a record keyed by `U(d1)` with winner `U(u1)`, and a later anonymous event from `d1` also gets `U(u1)`. (IDS-FR-02, IDS-FR-04, IDS-FR-10)
 - Given `(d1, u1)` resolved on `d1`, when `(d1, u1)` and then `(d1, null)` arrive, then neither queries Postgres. (IDS-NFR-01)
-- Given `d1` cached on `U(d1)`, when a merge of `U(d1)` into `U(u1)` arrives on `identity-merges`, then `d1`'s next event gets `U(u1)` without a query, and `d1`'s row gets `U(u1)`. (IDS-FR-11)
+- Given `d1` cached on `U(d1)`, when a merge of `U(d1)` into `U(u1)` arrives on `identity-merges`, then `d1`'s next event gets `U(u1)` without a query. (IDS-FR-11)
 - Given `d1` cached on `A`, when merges `A` into `B` and `B` into `C` arrive, then `d1`'s next event gets `C`. (IDS-FR-11)
 - Given `d1` cached on `U(d1)` and a merge of `U(d1)` into `U(u1)` in the graph, when the job restarts without a checkpoint, then `d1`'s next event gets `U(u1)`. (IDS-FR-05)
 - Given a device that sent its last event 30 days ago and whose set merged meanwhile, when it sends an event, then it gets its set's current `canon_id`. (IDS-NFR-03)
-- Given an event `(null, u1)`, then it reads the graph each time, keeps no cache, and writes no row. (IDS-NFR-01)
+- Given an event `(null, u1)`, then it reads the graph each time, and keeps no cache. (IDS-NFR-01)
 - Given a causing event whose merge was recorded, when the event runs again on an empty cache, then the same merge record is published again. (IDS-FR-10)
 - Given `(d1, u1)` resolved, when `(d1, u2)` arrives, then the link is refused and counted with reason `limit` and type `user_id`, the event gets `U(u2)`, `d1`'s next anonymous event gets `U(u1)`, and its next `(d1, u2)` reads the graph again. (IDS-FR-12)
-- Given `d1` cached on `U(d1)`, when `(d1, u2)` arrives and the resolution fails, then the event gets `U(u2)`, nothing is published to `identity-merges`, no row is written, and a later anonymous event from `d1` still gets `U(d1)`. (IDS-FR-09)
-- Given a stored row with `user_id = u1` for `d1`, when an anonymous event from `d1` is written, then the row's `user_id` is still `u1`. (IDS-FR-07)
-- Given an event with neither `domain_userid` nor `user_id`, then its `canon_id` is null, it reads nothing, keeps nothing, and writes no row. (IDS-FR-04)
+- Given `d1` cached on `U(d1)`, when `(d1, u2)` arrives and the resolution fails, then the event gets `U(u2)`, nothing is published to `identity-merges`, and a later anonymous event from `d1` still gets `U(d1)`. (IDS-FR-09)
+- Given an event with neither `domain_userid` nor `user_id`, then its `canon_id` is null, it reads nothing and keeps nothing. (IDS-FR-04)
 - Given a slow resolution for `d1`, then events of `d2` are published meanwhile, and `d1`'s events are published in order once it completes. (IDS-NFR-06)
 
 ## Related

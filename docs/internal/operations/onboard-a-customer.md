@@ -104,8 +104,10 @@ rpk topic consume snowplow-parsed -n 5 -o -5 | grep '"event_name":"view_product"
 ```
 
 ```sql
--- 3. The device has an identity row, and it links to the user after login
-SELECT domain_userid, user_id, canon_id FROM identity_graph WHERE domain_userid = '<duid from the test>';
+-- 3. The device has an identity row, and after login its set also holds the user id
+SELECT identifier_type, identifier_value, canon_id FROM identity_identifiers
+WHERE canon_id = (SELECT canon_id FROM identity_identifiers
+                  WHERE identifier_type = 'domain_userid' AND identifier_value = '<duid from the test>');
 ```
 
 If the hit is on `snowplow-good` but not on `snowplow-parsed`, the parser dropped it. The event parse job logs a `Dropping ...` line with the reason, at most once a minute per reason, and its `droppedEvents` counter goes up under the reason's group. Check the guide's [what gets dropped](../integration/tracking-guide.md#what-gets-dropped) list against the payload. The usual causes are an `eid` that is not a UUID and a missing timestamp.
@@ -125,7 +127,7 @@ If the hit is on `snowplow-good` but not on `snowplow-parsed`, the parser droppe
 | Environment | The deploy skill's summary table shows 5 of 5 jobs running and `studio` answering |
 | Collector | HTTPS on the customer's subdomain, cookie domain set, test hit on `snowplow-good` |
 | Tracker | One test event per platform reaches `snowplow-parsed` with a `canon_id` |
-| Identity | A login on two devices gives one `canon_id` in `identity_graph` |
+| Identity | A login on two devices gives one `canon_id` in `identity_identifiers` |
 | Catalog | Every intake event is in `/admin/events`, with names that match the parsed events |
 | Profiles | `customer_profiles` has rows whose `cdp_uuid` matches the tracker's user ids |
 | Handover | The customer's admin can sign in and add a marketer |

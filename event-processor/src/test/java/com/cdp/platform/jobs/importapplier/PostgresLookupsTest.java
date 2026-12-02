@@ -28,7 +28,7 @@ class PostgresLookupsTest {
     void seed() throws SQLException {
         main = StoreTestDatabase.main();
         importStore = StoreTestDatabase.importStore();
-        StoreTestDatabase.truncate(main, "identity_graph");
+        StoreTestDatabase.truncate(main, "identity_sets", "identity_identifiers");
         StoreTestDatabase.truncate(importStore, "import_records", "import_identifiers");
         lookups = new PostgresLookups(main, importStore);
     }
@@ -57,8 +57,11 @@ class PostgresLookupsTest {
 
     @Test
     void matchedUserIdsCountsDistinctKnownUserIds() throws SQLException {
-        exec(main, "INSERT INTO identity_graph (domain_userid, user_id, canon_id) VALUES "
-            + "('d1', 'u1', 'c1'), ('d2', 'u1', 'c1'), ('d3', 'u2', 'c2'), ('d4', NULL, 'c3')");
+        exec(main, "INSERT INTO identity_sets (canon_id) VALUES ('c1'), ('c2'), ('c3')");
+        // u3 is held only as a device id, which is not a user_id.
+        exec(main, "INSERT INTO identity_identifiers (identifier_type, identifier_value, canon_id) VALUES "
+            + "('user_id', 'u1', 'c1'), ('domain_userid', 'd1', 'c1'), ('user_id', 'u2', 'c2'), "
+            + "('domain_userid', 'u3', 'c3')");
         assertEquals(2, lookups.matchedUserIds(List.of("u1", "u2", "u3")));
         assertEquals(0, lookups.matchedUserIds(List.of("u3")));
     }

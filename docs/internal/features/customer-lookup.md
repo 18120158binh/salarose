@@ -7,8 +7,8 @@ implementation: partial
 area: studio
 tags: [ui, studio-v2, identity, journeys, metrics]
 created: 2026-11-07
-updated: 2026-11-17
-version: 0.6
+updated: 2026-12-02
+version: 0.7
 known_issues: ../known-issues/features/customer-lookup.md
 ---
 
@@ -38,7 +38,7 @@ Out of scope:
 | Person id | The `canon_id`. Shown as secondary text, never as a page title. |
 | Device id | A `domain_userid`, a first-party cookie or app device id. |
 | User id | A `user_id`: the customer's account id on the tracked site. |
-| Identity | One `identity_graph` row of the person: a device id, and the user id seen with it if any. |
+| Identity | One device id of the person in `identity_identifiers`, shown with the user id their identity set holds, if any. A set holds at most one user id ([decision 0050](../architecture/decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md)). The owner accepted this on 2026-12-02. |
 | Entry | One person's pass through one campaign, keyed by (`canon_id`, `campaign_id`, `entry_id`). |
 | Waiting step | A node where an entry is now, as the [journey builder](journey-builder.md#node-analytics) defines it. |
 | Contact search | A search by email, phone, or name. It matches imported attributes, not ids. |
@@ -82,9 +82,10 @@ The two entries of Cart abandonment explain the two pushes. Clicking a journey o
 
 1. Trim the typed text. Empty text searches nothing.
 2. Find every `canon_id` where one of these holds:
-   - an `identity_graph` row has `domain_userid` equal to the text;
-   - an `identity_graph` row has `user_id` equal to the text or to one of its contact forms, defined below;
-   - `canon_id` equals the text, in `identity_graph`, `user_campaign_state_transitions`, or `user_metrics`.
+   - an `identity_identifiers` row of type `domain_userid` has the text as its value;
+   - an `identity_identifiers` row of type `user_id` has as its value the text or one of its contact forms, defined below;
+   - `canon_id` equals the text, in `identity_identifiers`, `user_campaign_state_transitions`, or `user_metrics`.
+   - the text is a retired `canon_id` in `identity_sets`; the search follows `retired_into` to the live person, and lists that person instead of the retired id (IDG-FR-05).
 3. Drop the empty `canon_id`.
 4. With no match, show "No customer matches this search." With one, open its profile straight away. With several, list them, newest activity first, by last seen. The list has these columns:
 
@@ -94,12 +95,12 @@ The two entries of Cart abandonment explain the two pushes. Clicking a journey o
 | Email | The person's imported email, masked as [data import](data-import.md#privacy) says, or empty. Empty for everyone until customer lists are imported. |
 | Phone | The person's imported phone, masked the same way, or empty. Empty for everyone until customer lists are imported. |
 | Devices | The number of the person's identities |
-| Last seen | The latest `updated_at` of the person's identities |
+| Last seen | The latest `updated_at` of the person's `identity_identifiers` rows. It moves when the person gains an identifier or their set merges, not on every event. The owner accepted this on 2026-12-02. |
 | Open | A link to the profile |
 
 **Contact search.** The same box also matches imported attributes. Step 2 adds every person whose imported attributes hold the text as an email or a phone, exactly, and every person whose imported name contains the text, so `Lan` finds Nguyễn Thị Lan. Steps 3 and 4 then apply. Email and phone show masked, as [data import](data-import.md#privacy) says, for every viewer (CUS-FR-11). The profile's **Find another customer** box runs the same search on `/v2/customers?q=`.
 
-A customer key that `customer_attributes` holds and `identity_graph` does not hold as a `user_id` is an imported-only customer. A search equal to such a key opens its imported profile (CUS-FR-41).
+A customer key that `customer_attributes` holds and `identity_identifiers` does not hold as a `user_id` is an imported-only customer. A search equal to such a key opens its imported profile (CUS-FR-41).
 
 Ids, emails, and phones match exactly and case-sensitively, because ids are. A search for `usr_100` does not find `usr_1001`. A name matches any part of it, so a short text can match many people.
 
@@ -113,9 +114,9 @@ Names match without case or diacritics. Contact search against imported attribut
 
 ### Profile
 
-The page title is the person's newest user id, by `updated_at` among their identities with a user id. The person's name from their imported attributes shows beside it, when they have one. The owner decided this on 2026-11-08. A person with no user id is titled "Anonymous visitor". The header shows the person id, the number of devices, first seen as the earliest `created_at` of their identities, and last seen as the latest `updated_at`.
+The page title is the user id the person's identity set holds. The person's name from their imported attributes shows beside it, when they have one. The owner decided this on 2026-11-08. A person with no user id is titled "Anonymous visitor". The header shows the person id, the number of devices, first seen as the earliest `created_at` of their `identity_identifiers` rows, and last seen as the latest `updated_at` of those rows.
 
-**Identities.** Every `identity_graph` row of the person, newest `updated_at` first, with the device id, the user id or "(none)", first seen, and last seen. The table shows 50 rows and says how many more exist.
+**Identities.** Every identity of the person, newest `updated_at` first, with the device id, the user id of their set or "(none)", and first seen and last seen as the device row's `created_at` and `updated_at`. The table shows 50 rows and says how many more exist.
 
 **Activity timeline.** The person's tracked events and journey entries, newest first, grouped by day in the studio's time zone. An event row shows the event's display name, the device it came from, its system name, such as `com.acme/add_to_cart`, and its time. A journey entry row reads "Entered journey" and the journey's name, at the event time of the entry's setup transition. Filter chips above the timeline narrow it: **All**, the default; **Events**, tracked events other than orders; **Orders**, events of the order event; and **Journeys**, journey entries. Which catalog event counts as an order is an open question. The timeline shows 50 rows and offers **Load earlier activity** for the next 50 (CUS-FR-12). Until the store of a person's events is decided, the timeline region reads "Not available" with the reason, and shows no chips and no rows.
 
@@ -188,7 +189,7 @@ Every staff user may search and open any profile. The design made this call for 
 |---|---|---|
 | UI | `/v2/customers`, `/v2/customers?q=` | Search |
 | UI | `/v2/customers/[canonId]` | Profile |
-| Read | `identity_graph` | `domain_userid`, `user_id`, `canon_id`, `created_at`, `updated_at` |
+| Read | `identity_identifiers` | `identifier_type`, `identifier_value`, `canon_id`, `created_at`, `updated_at` |
 | Read | `user_campaign_state_transitions` | The person's entries and messages: `campaign_id`, `entry_id`, `node_id`, `node_type`, `branch`, `event_timestamp`, `transitioned_at`, `children`, `action_json`, and the move boundary |
 | Read | Lakehouse `transition_history`, through Athena | The same columns, for the person's transitions below the move boundary ([lakehouse sink](../architecture/components/lakehouse.md#read-across-both-stores)) |
 | Read | `campaigns`, `campaign_nodes` | Journey names, current nodes, and labels |
@@ -198,13 +199,13 @@ Every staff user may search and open any profile. The design made this call for 
 | Read | `customer_attributes`, `import_record_types`, `import_record_type_versions`, `import_metric_definitions`, `import_metric_passes` | Imported attributes, their display names and PII flags, and their pass |
 | Write | `pii_access_log` | One `reveal` row per reveal |
 
-`identity_graph` has no index on `canon_id` for rows without a user id. Phase 1 adds one in `schema.sql`, as [decision 0035](../architecture/decisions/0035-compute-journey-analytics-from-transitions-on-read.md) lists.
+Each read of `identity_identifiers` uses its primary key, (`identifier_type`, `identifier_value`), or its index on (`canon_id`, `identifier_type`).
 
 ## Failure handling
 
 | Case | Behavior |
 |---|---|
-| A person id with no identity row but with transitions or metrics | The profile opens with an empty identities table and the title "Anonymous visitor". |
+| A person id with no `identity_identifiers` row but with transitions or metrics | The profile opens with an empty identities table and the title "Anonymous visitor". |
 | A person id with nothing anywhere | The profile shows "No customer has this id." |
 | A metric's buckets do not parse | That row reads "Not available". The other rows show. |
 | A message's `action_json` does not parse | The row shows the channel name "Engagement" with no title. |
@@ -214,7 +215,8 @@ Every staff user may search and open any profile. The design made this call for 
 
 ## Acceptance criteria
 
-- Given `identity_graph` rows (`a1`, `usr_1001`, `P1`) and (`b2`, null, `P1`), when the viewer searches `usr_1001`, `a1`, `b2`, or `P1`, then the profile of `P1` opens. (CUS-FR-01, CUS-FR-02)
+- Given person ids `P1` retired into `P2` and `P2` retired into `P3`, when the viewer searches `P1` or `P2`, then the profile of `P3` opens. (CUS-FR-01, IDG-FR-05)
+- Given a set `P1` that holds user id `usr_1001` and devices `a1` and `b2`, when the viewer searches `usr_1001`, `a1`, `b2`, or `P1`, then the profile of `P1` opens. (CUS-FR-01, CUS-FR-02)
 - Given the search `usr_100` and no user id equal to it, then "No customer matches this search." shows. (CUS-FR-01, CUS-FR-02)
 - Given an open profile, when the viewer types `usr_7` in **Find another customer**, then `/v2/customers?q=usr_7` opens and runs the search. (CUS-FR-01)
 - Given two people with imported names "Nguyễn Thị Lan" and "Trần Lan Anh", when the viewer searches `Lan`, then both are listed with their masked email and phone, devices, and last seen, the one seen last on top. Given the search `nguyen@gmail` and an imported email `nguyen@gmail.com`, then no one matches. (CUS-FR-02, CUS-FR-11)
@@ -225,7 +227,7 @@ Every staff user may search and open any profile. The design made this call for 
 - Given a person with an SMS engagement transition in Welcome series at 2026-10-02 09:15 local, then Messages received lists SMS, the message, "Welcome series", that time, and "Sent". (CUS-FR-13)
 - Given a person with an SMS transition in a partition that left Postgres and a push transition in a hot partition, then Messages received lists both, once each. (CUS-FR-43)
 - Given a person in `segment_members` for segment "Hà Nội shoppers" and in no other segment, then Segments lists only "Hà Nội shoppers". (CUS-FR-14)
-- Given `usr_7` seen with two devices that have different person ids, then the search lists both people. (CUS-FR-02)
+- Given a text that is the device id of one person and the user id of another, then the search lists both people. (CUS-FR-02) The owner accepted this criterion on 2026-12-02, in place of one user id on two people, which decision 0050 rules out.
 - Given an identity with user id `+84912345678`, when the viewer searches `0912 345 678`, then that person's profile opens. Given an identity with user id `lan@example.com`, when the viewer searches `Lan@Example.com`, then that person's profile opens. (CUS-FR-01, CUS-FR-11)
 - Given the command palette entry **Look up customer "usr_1001"**, then `/v2/customers?q=usr_1001` opens and runs the search. (CUS-FR-03)
 - Given a person whose identities carry user ids `usr_1` updated yesterday and `usr_2` updated today, then the title is `usr_2`. Given that person's imported name "Nguyễn Thu Hà", then it shows beside `usr_2`. Given a person with no user id, the title is "Anonymous visitor". (CUS-FR-04)
@@ -241,7 +243,7 @@ Every staff user may search and open any profile. The design made this call for 
 - Given any profile, then no email, phone, or name appears except as a user id or an imported attribute. (CUS-FR-10)
 - Given a person with user id `0912345678` and a `customers` row with `loyalty_tier` `Gold` and `emails` `["nguyen@gmail.com"]`, when an editor opens the profile, then the Customers section shows `Gold` and `n***@gmail.com`, and the response holds no clear email. When an admin opens it, then the response is masked the same way. When the admin reveals the email, then one request returns only it, and `pii_access_log` gains a `reveal` row. (CUS-FR-40)
 - Given a person whose set retired `U(dC)` into `U(u2)` and holds the email `nguyen@gmail.com`, when an editor opens the profile, then it lists the merge with both person ids and the time, and shows the email as `n***@gmail.com`, with no clear email in the response and no control to change or split the set. Given no session, then the request returns no data. (CUS-FR-42)
-- Given a customer key `c-77` with an `orders` row and no `identity_graph` row, when the viewer searches `c-77`, then a profile titled `c-77` opens with only its imported attributes and the imported-only note. (CUS-FR-41)
+- Given a customer key `c-77` with an `orders` row and no `identity_identifiers` row of type `user_id`, when the viewer searches `c-77`, then a profile titled `c-77` opens with only its imported attributes and the imported-only note. (CUS-FR-41)
 
 ## Open questions
 

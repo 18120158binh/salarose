@@ -7,7 +7,7 @@ implementation: partial
 area: event-processor
 tags: [data-import, batch, validation, idempotency, privacy]
 created: 2026-11-08
-updated: 2026-11-17
+updated: 2026-12-02
 version: 2.1
 known_issues: ../../known-issues/components/import-applier.md
 ---
@@ -207,7 +207,7 @@ The run report holds:
 - New, updated, unchanged, and removed rows.
 - Emails and phones dropped by normalization, by type.
 - Emails and phones in the run that another customer key already holds in `import_identifiers`, counted as shared.
-- The customer key match rate, which is the share of the file's distinct customer keys that `identity_graph` holds as a `user_id`.
+- The customer key match rate, which is the share of the file's distinct customer keys that `identity_identifiers` holds as a `user_id`.
 - Each quarantine condition that held, and each file-level failure.
 - Up to 100 sample rejected rows, each with its line number and reason. Their values stay in the rejects file.
 
@@ -305,7 +305,7 @@ When a file is gone at save time, studio creates no `rederive` run, and the new 
 | Read and write | `person_tombstones` | `customer_key_hash`, `state` (`requested` or `done`). Studio creates rows. The applier moves them to `done`, and adds rows after a restore. |
 | Write | `pii_access_log` | Replaces a deleted person's key with the tombstone. Deletes rows older than 365 days. |
 | Write | S3 `imports/tombstones/<tombstone>` | One empty object per tombstone. No lifecycle rule. |
-| Read | `identity_graph` | `user_id`, for the match rate |
+| Read | `identity_identifiers` | Rows of type `user_id`, for the match rate |
 | Write | Lakehouse `import_records` | `record_type_id`, `record_id`, `customer_key`, `event_time`, `updated_at`, `data` (a JSON object), `writer`, `run_id`. Logical key (`record_type_id`, `record_id`). Sort order and partitioning are part of the layout question. |
 | Write | Lakehouse `import_profiles` | `record_type_id`, `customer_key`, `data` (a JSON object), `writer`, `run_id`. Logical key (`record_type_id`, `customer_key`). |
 | Write | Lakehouse `import_identifiers` | `record_type_id`, `customer_key`, `type` (`email` or `phone`), `value`, normalized, `writer`, `run_id` |

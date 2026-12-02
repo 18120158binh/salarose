@@ -22,7 +22,7 @@ import java.util.UUID;
 import com.cdp.platform.jobs.segmentpass.MetricPassWait.MetricPass;
 import com.cdp.platform.shared.db.repositories.CustomerAttributesTable;
 import com.cdp.platform.shared.db.repositories.CustomerProfilesTable;
-import com.cdp.platform.shared.db.repositories.IdentityGraphTable;
+import com.cdp.platform.shared.db.repositories.IdentityIdentifiersTable;
 import com.cdp.platform.shared.db.repositories.ImportMetricPassesTable;
 import com.cdp.platform.shared.db.repositories.SegmentImportMembersTable;
 import com.cdp.platform.shared.db.repositories.SegmentMembershipPassesTable;
@@ -82,13 +82,18 @@ final class JdbcPassStore implements PassStore {
     private static final String SEGMENTS_SQL = "SELECT %s, %s::text FROM %s ORDER BY %s"
         .formatted(SegmentsTable.ID, SegmentsTable.CONDITIONS_JSON, SegmentsTable.TABLE_NAME, SegmentsTable.ID);
 
-    // Imported-only: no identity_graph row holds the key as its user_id
-    // (idx_ig_user_latest).
+    // A tracked person holds the key: an identity_identifiers row of type user_id
+    // has it as its value (the primary key).
+    private static final String TRACKED_SQL = "SELECT 1 FROM %s g WHERE g.%s = %s AND g.%s = "
+        .formatted(IdentityIdentifiersTable.TABLE_NAME, IdentityIdentifiersTable.IDENTIFIER_TYPE,
+            IdentityIdentifiersTable.USER_ID_TYPE, IdentityIdentifiersTable.IDENTIFIER_VALUE);
+
+    // Imported-only: no tracked person holds the key.
     private static final String KEYS_SQL = """
         SELECT DISTINCT a.%1$s FROM %2$s a
-        WHERE a.%1$s > ? AND NOT EXISTS (SELECT 1 FROM %3$s g WHERE g.%4$s = a.%1$s)
+        WHERE a.%1$s > ? AND NOT EXISTS (%3$sa.%1$s)
         ORDER BY a.%1$s LIMIT ?
-        """.formatted(KEY, ATTRIBUTES, IdentityGraphTable.TABLE_NAME, IdentityGraphTable.USER_ID);
+        """.formatted(KEY, ATTRIBUTES, TRACKED_SQL);
 
     private static final String ATTRIBUTES_SQL = "SELECT %s, %s, %s::text FROM %s WHERE %s = ANY(?)"
         .formatted(KEY, CustomerAttributesTable.SOURCE_ID, CustomerAttributesTable.ATTRIBUTES, ATTRIBUTES, KEY);
@@ -120,14 +125,14 @@ final class JdbcPassStore implements PassStore {
         DELETE FROM %1$s t USING (
             SELECT m.%2$s, m.%3$s FROM %1$s m
             WHERE NOT (m.%2$s = ANY(?))
-               OR EXISTS (SELECT 1 FROM %4$s g WHERE g.%5$s = m.%3$s)
-               OR NOT EXISTS (SELECT 1 FROM %6$s a WHERE a.%7$s = m.%3$s)
+               OR EXISTS (%4$sm.%3$s)
+               OR NOT EXISTS (SELECT 1 FROM %5$s a WHERE a.%6$s = m.%3$s)
             LIMIT ?
         ) stale
         WHERE t.%2$s = stale.%2$s AND t.%3$s = stale.%3$s
         """
         .formatted(MEMBERS, SegmentImportMembersTable.SEGMENT_ID, SegmentImportMembersTable.CUSTOMER_KEY,
-            IdentityGraphTable.TABLE_NAME, IdentityGraphTable.USER_ID, ATTRIBUTES, KEY);
+            TRACKED_SQL, ATTRIBUTES, KEY);
 
     private final Connection connection;
 

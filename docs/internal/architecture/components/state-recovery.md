@@ -31,7 +31,7 @@ In scope:
 
 Out of scope:
 
-- `identity_graph`. Postgres keeps owning it, as [decision 0012](../decisions/0012-resolve-events-without-a-device-from-the-durable-copy.md) and the [identity contracts](identity/README.md) say. It is not a layer of this contract.
+- The identity graph tables, `identity_sets`, `identity_identifiers`, and `identity_merges`. Postgres keeps owning them, as [decision 0012](../decisions/0012-resolve-events-without-a-device-from-the-durable-copy.md) and the [identity contracts](identity/README.md) say. It is not a layer of this contract.
 - The CDC restore window of a restored job. [Journey execution](journey-execution.md#non-functional-requirements), JEX-NFR-10, owns it.
 - How a job merges what it reads on a state miss with its own state. Each job's contract owns it, such as [customer decision](customer-decision.md).
 - Storing the raw events and the other rebuild inputs. The [lakehouse sink](lakehouse.md) owns it.
@@ -159,6 +159,7 @@ A restore test that drops state passes only for a loss listed here. Each line na
 | Job | State dropped | Accepted by |
 |---|---|---|
 | Event parse | The identity stitcher's per-device identity sets. The stitcher now caches the identity graph's sets, and each device resolves through the graph again ([decision 0060](../decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)). | Owner, 2026-12-02, PR #183 |
+| Event parse | The `identity_graph` sink's state. It keeps none: the operator is removed because the job no longer writes `identity_graph`. | Owner, 2026-12-02, PR #187 |
 
 ## Acceptance criteria
 
