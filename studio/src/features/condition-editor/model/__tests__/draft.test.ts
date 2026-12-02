@@ -50,6 +50,7 @@ const SHAPES: { name: string; mode: EditorMode; groups: Groups }[] = [
   { name: "older build's LIKE", mode: "filter", groups: { groups: [{ conditions: [{ type: "event_property", field: "product.name", op: "LIKE", value: "iPhone 15" }] }] } },
   { name: "datetime with a time", mode: "filter", groups: { groups: [{ conditions: [{ type: "event_property", field: "order.created_at", op: "<=", value: "2026-10-01T09:00:00Z" }] }] } },
   { name: "numeric IN", mode: "filter", groups: { groups: [{ conditions: [{ type: "event_property", field: "quantity", op: "IN", value: [1, 2, 3] }] }] } },
+  { name: "mixed IN", mode: "filter", groups: { groups: [{ conditions: [{ type: "event_property", field: "sku", op: "IN", value: ["1", 2] }] }] } },
   { name: "IN of number-like text", mode: "filter", groups: { groups: [{ conditions: [{ type: "event_property", field: "sku", op: "IN", value: ["001", "002"] }] }] } },
   { name: "catalog default row", mode: "filter", groups: { groups: [{ conditions: [{ type: "event_property", field: "category", op: "=", value: "shoes", isDefault: true }] }] } },
   { name: "string that reads as a number", mode: "person", groups: { groups: [{ conditions: [{ type: "profile_property", field: "city", op: "=", value: "100" }] }] } },
@@ -102,12 +103,12 @@ describe("the condition editor's draft", () => {
   });
 
   it("keeps a saved condition of a type the registry lacks read-only, and a catalog default", () => {
-    expect(toDraft(SHAPES[11].groups, "person", RUNTIME_REGISTRY)[0].rows[0]).toMatchObject({ kind: "kept", reason: "not-offered" });
-    expect(toDraft(SHAPES[5].groups, "filter", RUNTIME_REGISTRY)[0].rows[0]).toMatchObject({ kind: "kept", reason: "catalog-default" });
+    expect(toDraft(SHAPES[12].groups, "person", RUNTIME_REGISTRY)[0].rows[0]).toMatchObject({ kind: "kept", reason: "not-offered" });
+    expect(toDraft(SHAPES[6].groups, "filter", RUNTIME_REGISTRY)[0].rows[0]).toMatchObject({ kind: "kept", reason: "catalog-default" });
   });
 
   it("keeps filters with an OR inside a group as saved", () => {
-    const [row] = toDraft(SHAPES[8].groups, "segment", RUNTIME_REGISTRY)[0].rows;
+    const [row] = toDraft(SHAPES[9].groups, "segment", RUNTIME_REGISTRY)[0].rows;
     expect(row).toMatchObject({ kind: "behavior", filters: [] });
     expect(row.kind === "behavior" && row.keptFilters).toBeTruthy();
   });
@@ -177,6 +178,6 @@ describe("problems", () => {
     expect(problemsIn([newGroup(row)], "filter")[0].message).toBe("Group 1, filter 1 needs text to look for.");
   });
   it("asks nothing of a saved INACTION's number", () => {
-    expect(problemsIn(toDraft(SHAPES[10].groups, "person", RUNTIME_REGISTRY), "person")).toEqual([]);
+    expect(problemsIn(toDraft(SHAPES[11].groups, "person", RUNTIME_REGISTRY), "person")).toEqual([]);
   });
 });

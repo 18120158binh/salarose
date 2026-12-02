@@ -18,26 +18,34 @@ const PROFILE_FIELDS: EditorField[] = [
   { value: "city", label: "City", type: "string" },
   { value: "age", label: "Age", type: "number" },
 ];
-const EVENTS: EditorEvent[] = [{ name: "com.acme/add_to_cart", label: "Add to cart", fields: EVENT_FIELDS }];
+const EVENTS: EditorEvent[] = [
+  { name: "com.acme/add_to_cart", label: "Add to cart", fields: EVENT_FIELDS },
+  { name: "com.acme/other", label: "com.acme/other", fields: EVENT_FIELDS },
+];
 const withOnline = (name: string): RuntimeRegistry => RUNTIME_REGISTRY.map((entry) => (entry.name === name ? { ...entry, online: true } : entry));
 
 // The draft the harness holds after the last render.
 const seen: { draft: EditorDraft } = { draft: [] };
-function Harness({ saved, mode, registry = RUNTIME_REGISTRY, problems }: { saved?: ConditionGroups<SavedCondition>; mode: EditorMode; registry?: RuntimeRegistry; problems?: (draft: EditorDraft) => Problem[] }) {
+// Save runs the checks, as a parent page does, and hands the problems to the editor.
+function Harness({ saved, mode, registry = RUNTIME_REGISTRY }: { saved?: ConditionGroups<SavedCondition>; mode: EditorMode; registry?: RuntimeRegistry }) {
   const [draft, setDraft] = useState(() => toDraft(saved, mode, registry));
+  const [problems, setProblems] = useState<Problem[] | undefined>(undefined);
   useEffect(() => {
     seen.draft = draft;
   });
   return (
+    <>
+    <button onClick={() => setProblems(problemsIn(draft, mode))} type="button">Save</button>
     <ConditionEditor
       events={EVENTS}
       fields={mode === "filter" ? EVENT_FIELDS : PROFILE_FIELDS}
       mode={mode}
       onChange={setDraft}
-      problems={problems?.(draft)}
+      problems={problems}
       registry={registry}
       value={draft}
     />
+    </>
   );
 }
 
@@ -205,12 +213,51 @@ describe("states", () => {
 
   // SEG-FR-43
   it("lists what a refused save found, marks the field, and jumps to it", () => {
-    render(<Harness mode="segment" problems={(draft) => problemsIn(draft, "segment")} saved={behavior({ value: "" as unknown as number })} />);
+    render(<Harness mode="segment" saved={behavior({ value: "" as unknown as number })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const alert = screen.getByRole("alert");
+    expect(alert).toHaveFocus();
     expect(alert).toHaveTextContent("Nothing you typed was lost.");
     const count = screen.getByRole("textbox", { name: "Number of times" });
     expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(count).toHaveAccessibleDescription("Needs a number of times.");
     fireEvent.click(within(alert).getByRole("button", { name: "Group 1, condition 1 needs a number of times." }));
     expect(count).toHaveFocus();
+  });
+});
+
+// SHL-NFR-02
+describe("announcements", () => {
+  it("says what adding and removing did, and that changing the event cleared its filters", async () => {
+    render(<Harness mode="person" saved={behavior({ filters: { groups: [{ conditions: [{ type: "event_property", field: "product.price", op: ">", value: 5 }] }] } })} />);
+    const status = screen.getByRole("status");
+    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+    expect(status).toHaveTextContent("Group 2 added.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove group 2" }));
+    expect(status).toHaveTextContent("Group 2 removed.");
+    fireEvent.click(screen.getByRole("button", { name: "Add alternative" }));
+    expect(status).toHaveTextContent("Condition 2 added to group 1.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove condition 2 of group 1" }));
+    expect(status).toHaveTextContent("Condition 2 removed from group 1.");
+    fireEvent.click(screen.getByRole("button", { name: "filter" }));
+    expect(status).toHaveTextContent("Filter 2 added.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter 2 of condition 1 in group 1" }));
+    expect(status).toHaveTextContent("Filter 2 removed.");
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Event" }));
+    const option = await screen.findByRole("option", { name: "com.acme/other" });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    await waitFor(() => expect(status).toHaveTextContent("Event changed. Its filters were cleared."));
+    expect(screen.queryByRole("group", { name: /Event filters/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("catalog defaults", () => {
+  it("has no Remove group on a group that holds a catalog default row", () => {
+    render(<Harness mode="filter" saved={{ groups: [{ conditions: [{ type: "event_property", field: "category", op: "=", value: "shoes", isDefault: true }] }, filterOn("product.price", ">", 1).groups[0]] }} />);
+    expect(screen.getByText("Set by the event catalog")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove group 1" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove group 2" })).toBeInTheDocument();
   });
 });

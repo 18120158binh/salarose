@@ -69,19 +69,30 @@ interface Option {
  * The shared condition editor of the journey builder and the segment editor. Groups are cards that
  * must all hold; the rows of a group are alternatives. It offers only what the runtime registry holds.
  */
-export function ConditionEditor({ mode, value, onChange, fields, events = [], registry = RUNTIME_REGISTRY, problems = [], loading = false }: ConditionEditorProps) {
+// A stable empty list, so that only a new list of problems from the parent moves focus to the alert.
+const NO_PROBLEMS: Problem[] = [];
+
+export function ConditionEditor({ mode, value, onChange, fields, events = [], registry = RUNTIME_REGISTRY, problems = NO_PROBLEMS, loading = false }: ConditionEditorProps) {
   const base = useId();
+  // SHL-NFR-02: what adding or removing a control did, for screen readers.
+  const [said, setSaid] = useState("");
+  const alertRef = useRef<HTMLDivElement>(null);
+  // A refused save hands in a new list: move focus to the alert that lists it.
+  useEffect(() => {
+    if (problems.length > 0) alertRef.current?.focus();
+  }, [problems]);
   const idFor: IdFor = (group, row, filter, part) => `${base}-${group}-${row}-${filter ?? "x"}-${part}`;
   // SHL-NFR-02: where focus goes after the next render adds or removes a control.
+  const addGroupId = `${base}-add-group`;
   const pendingFocus = useRef<string | null>(null);
   useEffect(() => {
     if (!pendingFocus.current) return;
-    document.getElementById(pendingFocus.current)?.focus();
+    (document.getElementById(pendingFocus.current) ?? document.getElementById(addGroupId))?.focus();
     pendingFocus.current = null;
   });
   const noun = mode === "filter" ? "filter" : "condition";
   const firstPart = mode === "filter" ? "field" : "type";
-  const addGroupId = `${base}-add-group`;
+  const live = <p aria-live="polite" className="sr-only" role="status">{said}</p>;
   const fresh = () => newRow(mode, registry);
 
   if (loading) {
@@ -103,12 +114,14 @@ export function ConditionEditor({ mode, value, onChange, fields, events = [], re
     if (!row) return;
     onChange([...value, newGroup(row)]);
     pendingFocus.current = idFor(value.length, 0, undefined, firstPart);
+    setSaid(`Group ${value.length + 1} added.`);
   };
 
   if (value.length === 0) {
     const [title, description] = EMPTY_COPY[mode];
     return (
       <Empty className="rounded-card border border-border border-dashed">
+        {live}
         <EmptyHeader>
           <EmptyMedia variant="icon"><FilterIcon aria-hidden /></EmptyMedia>
           <EmptyTitle>{title}</EmptyTitle>
@@ -126,24 +139,29 @@ export function ConditionEditor({ mode, value, onChange, fields, events = [], re
   const removeGroup = (g: number) => {
     onChange(value.filter((_, gi) => gi !== g));
     pendingFocus.current = value.length > 1 ? `${base}-remove-${Math.min(g, value.length - 2)}` : addGroupId;
+    setSaid(`Group ${g + 1} removed.`);
   };
   const addRow = (g: number) => {
     const row = fresh();
     if (!row) return;
     onChange(value.map((group, gi) => (gi === g ? { ...group, rows: [...group.rows, row] } : group)));
     pendingFocus.current = idFor(g, value[g].rows.length, undefined, firstPart);
+    setSaid(`${capital(noun)} ${value[g].rows.length + 1} added to group ${g + 1}.`);
   };
   const removeRow = (g: number, r: number) => {
     if (value[g].rows.length === 1) return removeGroup(g);
     onChange(value.map((group, gi) => (gi === g ? { ...group, rows: group.rows.filter((_, ri) => ri !== r) } : group)));
     pendingFocus.current = `${base}-add-row-${g}`;
+    setSaid(`${capital(noun)} ${r + 1} removed from group ${g + 1}.`);
   };
   const focus = (id: string) => (pendingFocus.current = id);
+  const announce = (text: string) => setSaid(text);
 
   return (
     <div className="flex flex-col gap-3">
+      {live}
       {problems.length > 0 && (
-        <Alert role="alert" variant="error">
+        <Alert ref={alertRef} role="alert" tabIndex={-1} variant="error">
           <CircleAlertIcon aria-hidden />
           <AlertTitle>Nothing was saved. Fix {problems.length === 1 ? "this" : "these"} and save again. Nothing you typed was lost.</AlertTitle>
           <AlertDescription>
@@ -176,9 +194,12 @@ export function ConditionEditor({ mode, value, onChange, fields, events = [], re
                 <span className="font-semibold uppercase tracking-[1.4px] text-muted-foreground">Group {g + 1}</span>
                 <span className="text-muted-foreground"> · Any of</span>
               </span>
-              <Button aria-label={`Remove group ${g + 1}`} id={`${base}-remove-${g}`} onClick={() => removeGroup(g)} size="icon-sm" variant="ghost">
-                <Trash2Icon aria-hidden />
-              </Button>
+              {/* A catalog default row can't be removed, so neither can its group. */}
+              {!group.rows.some((row) => row.kind === "kept" && row.reason === "catalog-default") && (
+                <Button aria-label={`Remove group ${g + 1}`} id={`${base}-remove-${g}`} onClick={() => removeGroup(g)} size="icon-sm" variant="ghost">
+                  <Trash2Icon aria-hidden />
+                </Button>
+              )}
             </div>
             <div className="flex flex-col px-4 py-3">
               {group.rows.map((row, r) => {
@@ -198,10 +219,12 @@ export function ConditionEditor({ mode, value, onChange, fields, events = [], re
                         <EditableRow
                           events={events}
                           fields={fields}
+                          announce={announce}
                           focus={focus}
                           id={(part, filter) => idFor(g, r, filter, part)}
                           mode={mode}
                           onChange={(next) => setRow(g, r, next)}
+                          place={{ group: g, row: r }}
                           problemAt={problemAt}
                           registry={registry}
                           remove={remove}
@@ -227,6 +250,8 @@ export function ConditionEditor({ mode, value, onChange, fields, events = [], re
     </div>
   );
 }
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function Joiner({ word }: { word: string }) {
   return (
@@ -312,10 +337,12 @@ interface EditableRowProps {
   problemAt: (part: ProblemPart, filter?: number) => Problem | undefined;
   onChange: (row: RowDraft) => void;
   focus: (id: string) => void;
+  announce: (text: string) => void;
+  place: { group: number; row: number };
   remove: ReactNode;
 }
 
-function EditableRow({ row, mode, fields, events, registry, id, problemAt, onChange, focus, remove }: EditableRowProps) {
+function EditableRow({ row, mode, fields, events, registry, id, problemAt, onChange, focus, announce, place, remove }: EditableRowProps) {
   const types = rowTypesFor(mode, registry);
   const typeChoice = mode !== "filter" && (
     <Choice
@@ -327,7 +354,7 @@ function EditableRow({ row, mode, fields, events, registry, id, problemAt, onCha
     />
   );
   if (row.kind === "behavior") {
-    return <BehaviorRow events={events} focus={focus} id={id} mode={mode} onChange={onChange} problemAt={problemAt} registry={registry} remove={remove} row={row} typeChoice={typeChoice} />;
+    return <BehaviorRow announce={announce} events={events} focus={focus} place={place} id={id} mode={mode} onChange={onChange} problemAt={problemAt} registry={registry} remove={remove} row={row} typeChoice={typeChoice} />;
   }
   return (
     <LeafRow
@@ -525,7 +552,7 @@ function ChipList({ items, id, invalid, numeric, describedBy, onChange }: { item
   );
 }
 
-function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, focus, remove, typeChoice }: {
+function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, focus, announce, place, remove, typeChoice }: {
   row: BehaviorDraft;
   mode: EditorMode;
   events: EditorEvent[];
@@ -534,6 +561,8 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
   problemAt: (part: ProblemPart, filter?: number) => Problem | undefined;
   onChange: (row: RowDraft) => void;
   focus: (id: string) => void;
+  announce: (text: string) => void;
+  place: { group: number; row: number };
   remove: ReactNode;
   typeChoice: ReactNode;
 }) {
@@ -555,11 +584,15 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
   const addFilter = () => {
     setFilters([...row.filters, newLeaf("event_property")]);
     focus(id("field", row.filters.length));
+    announce(`Filter ${row.filters.length + 1} added.`);
   };
   const removeFilter = (index: number) => {
     setFilters(row.filters.filter((_, i) => i !== index));
     focus(id("add-filter"));
+    announce(`Filter ${index + 1} removed.`);
   };
+  // Hint ids, so each marked control names its problem (aria-describedby).
+  const errorId = (part: ProblemPart) => (problemAt(part) ? `${id(part)}-error` : undefined);
 
   return (
     <div>
@@ -571,7 +604,12 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
             id={id("event")}
             invalid={Boolean(problemAt("event"))}
             label="Event"
-            onChange={(next) => onChange({ ...row, event: next, attribute: "", filters: [], keptFilters: undefined })}
+            describedBy={errorId("event")}
+            onChange={(next) => {
+              if (next === row.event) return;
+              onChange({ ...row, event: next, attribute: "", filters: [], keptFilters: undefined });
+              if (row.filters.length > 0 || row.keptFilters) announce("Event changed. Its filters were cleared.");
+            }}
             options={eventOptions}
             placeholder="Pick an event…"
             value={row.event}
@@ -585,7 +623,7 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
             value={row.measure}
           />
           {template?.needsField && (
-            <Choice className="font-mono" id={id("attribute")} invalid={Boolean(problemAt("attribute"))} label="Attribute" onChange={(next) => onChange({ ...row, attribute: next })} options={attributeOptions} placeholder="attribute…" value={row.attribute} />
+            <Choice className="font-mono" describedBy={errorId("attribute")} id={id("attribute")} invalid={Boolean(problemAt("attribute"))} label="Attribute" onChange={(next) => onChange({ ...row, attribute: next })} options={attributeOptions} placeholder="attribute…" value={row.attribute} />
           )}
           {!inaction && (
             <>
@@ -598,6 +636,7 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
               />
               <Input
                 aria-invalid={Boolean(problemAt("value")) || undefined}
+                aria-describedby={errorId("value")}
                 aria-label={row.measure === "COUNT" ? "Number of times" : "Value"}
                 className="w-20"
                 id={id("value")}
@@ -612,6 +651,7 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
           {word("in the last")}
           <Input
             aria-invalid={Boolean(problemAt("window")) || undefined}
+            aria-describedby={errorId("window")}
             aria-label="Time window"
             className="w-16"
             id={id("window")}
@@ -632,7 +672,7 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
       </div>
       {(["event", "attribute", "value", "window"] as const).map((part) => {
         const text = problemText(part);
-        return text ? <Hint key={part} tone="error">{text}</Hint> : null;
+        return text ? <Hint id={errorId(part)} key={part} tone="error">{text}</Hint> : null;
       })}
       {inaction && (
         <Alert className="mt-2" variant="warning">
@@ -657,7 +697,7 @@ function BehaviorRow({ row, mode, events, registry, id, problemAt, onChange, foc
                   onChange={(next) => setFilters(row.filters.map((item, i) => (i === index ? next : item)))}
                   problemAt={(part) => problemAt(part, index)}
                   remove={
-                    <Button aria-label={`Remove filter ${index + 1}`} onClick={() => removeFilter(index)} size="icon-sm" variant="ghost">
+                    <Button aria-label={`Remove filter ${index + 1} of condition ${place.row + 1} in group ${place.group + 1}`} onClick={() => removeFilter(index)} size="icon-sm" variant="ghost">
                       <XIcon aria-hidden />
                     </Button>
                   }

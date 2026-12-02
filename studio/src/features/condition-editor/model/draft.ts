@@ -55,6 +55,8 @@ export interface LeafDraft {
   items: string[];
   /** Whether a value that reads as a number saves as a JSON number. */
   numeric: boolean;
+  /** The saved IN values, so that an item kept as it was saves as it was, number or text. */
+  savedItems?: (string | number)[];
 }
 
 export interface BehaviorDraft {
@@ -171,7 +173,8 @@ function leafDraft(saved: unknown, type: LeafDraft["type"]): LeafDraft | null {
   const comparison = { op: saved.op as FieldOperator, value: saved.value as EventPropertyCondition["value"] };
   if (Array.isArray(saved.value)) {
     if (saved.op !== "IN") return null;
-    return { kind: "leaf", key: nextKey(), type, field: saved.field, op: "IN", text: "", items: saved.value.map(String), numeric: saved.value.some((item) => typeof item === "number") };
+    return { kind: "leaf", key: nextKey(), type, field: saved.field, op: "IN", text: "", items: saved.value.map(String),
+      numeric: saved.value.length > 0 && saved.value.every((item) => typeof item === "number"), savedItems: saved.value as (string | number)[] };
   }
   if (typeof saved.value !== "string" && typeof saved.value !== "number") return null;
   if (saved.op === "IN") return null;
@@ -217,7 +220,7 @@ export function toDraft(saved: ConditionGroups<SavedCondition> | undefined, mode
 function leafSaved(row: LeafDraft): EventPropertyCondition {
   const fieldType = row.numeric ? "number" : "string";
   if (row.op === "IN") {
-    return { type: "event_property", field: row.field, op: "IN", value: row.items.map((item) => typedValue("=", item, fieldType) as string | number) };
+    return { type: "event_property", field: row.field, op: "IN", value: row.items.map((item) => row.savedItems?.find((saved) => String(saved) === item) ?? (typedValue("=", item, fieldType) as string | number)) };
   }
   const { op, text } = savedComparison(row.op, row.text);
   return { type: "event_property", field: row.field, op, value: row.op === CONTAINS || op === "LIKE" ? text : typedValue(op, text, fieldType) };
