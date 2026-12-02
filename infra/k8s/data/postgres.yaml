@@ -34,9 +34,10 @@ spec:
         - ALTER ROLE cdp WITH REPLICATION
   managed:
     roles:
-      # The data ingestion service (decision 0057). Its grants come from the migration V0009, which fails until
-      # this role exists, so the secret must exist before the first sync that carries both: its password comes from
-      # the basic-auth secret cdp-pg-ingest, which the bootstrap creates (docs/internal/operations/configuration.md).
+      # The data ingestion service (decision 0057). Its password comes from the basic-auth secret cdp-pg-ingest,
+      # which the bootstrap creates (docs/internal/operations/configuration.md). Its grants come from the migration
+      # V0009, which fails until this role exists. The operator reconciles the role apart from the sync, so the first
+      # sync can run V0009 first: once status.managedRolesStatus lists ingest as reconciled, sync again.
       - name: ingest
         ensure: present
         login: true
