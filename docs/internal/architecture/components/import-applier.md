@@ -161,12 +161,9 @@ A datetime value is an ISO-8601 date-time, with `T` or a space between date and 
 
 A row gets the first reason in the table's order. A record id or a customer key counts as seen once a row reaches its duplicate check, even when a later check rejects that row.
 
-Emails and phones are normalized, not rejected:
+Emails and phones are normalized, not rejected. The applier follows [Normalize an identifier](identity/identifiers.md#normalize-an-identifier) in the identifiers contract, with the deployment's default phone country, and adds no rule of its own. A phone number is not checked against a numbering plan, so `12` in the default country `VN` becomes `+8412`. With no default country set, a phone number without `+` or `00` does not fit.
 
-- **Email.** Trim, then lowercase. A value without exactly one `@`, or with nothing on either side of it, fails.
-- **Phone.** Trim, then format as E.164, reading a number without a country code in the deployment's default phone country. A value that cannot form a valid E.164 number fails.
-
-A value that fails is dropped and counted by type, and its row stays, as IDN-FR-06 requires of identifiers.
+A blank value or a placeholder id is absent: it is not stored and not counted. A value that does not fit its type is dropped and counted by type, and its row stays, as IDN-FR-06 requires of identifiers.
 
 ### 4. Decide whether to apply
 
@@ -263,7 +260,7 @@ When a file is gone at save time, studio creates no `rederive` run, and the new 
 | IAP-FR-05 | A file-level failure in [Read the file](#2-read-the-file) must quarantine the run with its reason, and must apply nothing. |
 | IAP-FR-06 | The applier must validate each row against the version recorded on the run, and must reject a row by the checks in [Validate each row](#3-validate-each-row) with the reason listed there. A rejected row must not stop the run. |
 | IAP-FR-07 | The applier must store and compare the customer key exactly as delivered. |
-| IAP-FR-08 | The applier must normalize emails and phones by the rules in [Validate each row](#3-validate-each-row), must drop and count a value that fails, and must keep the row. |
+| IAP-FR-08 | The applier must normalize emails and phones by [Normalize an identifier](identity/identifiers.md#normalize-an-identifier) in the identifiers contract (IDN-FR-03, IDN-FR-09), must drop and count a value that does not fit, and must keep the row. |
 | IAP-FR-09 | The applier must quarantine a run that breaks the reject threshold, the snapshot shrink guard, or the record cap, and must apply nothing from it. |
 | IAP-FR-10 | The shrink guard must compare a source key's snapshot with the type's last applied snapshot from any source key, and must not apply to a studio upload. (the lead's default) |
 | IAP-FR-11 | A run at `approved` must apply without the checks of IAP-FR-09. |
@@ -352,7 +349,7 @@ Partitioning follows [LKH-FR-19](lakehouse.md#functional-requirements), by day o
 - Given a row whose `event_time` is `yesterday`, then it is rejected as `event_time_invalid`, and the other rows apply. (IAP-FR-06)
 - Given two rows with the record id `o-17` in one file, then the second is rejected as `record_id_duplicate`. (IAP-FR-06)
 - Given the customer key `0912345678 ` with a trailing space, then the stored key keeps the space, and the match rate does not count it as `0912345678`. (IAP-FR-07)
-- Given the email ` Ann@Example.COM ` and the phone `0912 345 678` with the default country VN, then `ann@example.com` and `+84912345678` are stored. Given the phone `12`, then it is dropped and counted, and the row is stored. (IAP-FR-08)
+- Given the email ` Ann@Example.COM ` and the phone `0912 345 678` with the default country VN, then `ann@example.com` and `+84912345678` are stored. Given the phone `12` with the default country VN, then `+8412` is stored. Given the phone `+84 abc 345`, then it is dropped and counted, and the row is stored. Given no default country, then the phone `0912345678` is dropped and counted. (IAP-FR-08)
 - Given a file of 1,000 rows with 60 rejects, then the run is quarantined and no row changes. When an admin approves it, then the 940 valid rows apply. (IAP-FR-09, IAP-FR-11)
 - Given the [worked example](#worked-example), then each step ends as it says. (IAP-FR-10, IAP-FR-13, IAP-FR-25)
 - Given a `studio` correction for `c-9` in snapshot type `customers`, when `sk_12`'s next snapshot holds `c-9` with other values, then the stored row holds `sk_12`'s values and the writer `sk_12`. When a later snapshot leaves `c-9` out, then the row is removed. Given a `studio` correction for `c-10`, which no snapshot holds, then it stays. (IAP-FR-13, IAP-FR-25)

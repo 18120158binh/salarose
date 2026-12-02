@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 
 import com.cdp.platform.shared.batch.LockGuard;
 import com.cdp.platform.shared.batch.Tombstones;
+import com.cdp.platform.shared.identity.IdentifierNormalizer;
 import com.cdp.platform.shared.models.imports.DatasetVersion;
 import com.cdp.platform.shared.utils.PlaceholderIds;
 
@@ -71,8 +72,10 @@ class GoldenFixturesTest {
         spec.get("tombstonedKeys").forEach(key -> hashes.add(Tombstones.of(tombstoneKey, key.asText())));
         List<String> placeholders = new ArrayList<>();
         spec.get("placeholders").forEach(value -> placeholders.add(value.asText()));
-        RowValidator validator = new RowValidator(version, new Contacts(spec.get("phoneCountry").asText()),
-            PlaceholderIds.parse(String.join(",", placeholders)), new Tombstones(tombstoneKey, hashes),
+        PlaceholderIds placeholderIds = PlaceholderIds.parse(String.join(",", placeholders));
+        RowValidator validator = new RowValidator(version,
+            new IdentifierNormalizer(placeholderIds, spec.get("phoneCountry").asText()), placeholderIds,
+            new Tombstones(tombstoneKey, hashes),
             Instant.parse(spec.get("startedAt").asText()), Limits.DEFAULT.historyLimit(),
             Limits.DEFAULT.futureLimit());
         RecordingRejects rejects = new RecordingRejects();

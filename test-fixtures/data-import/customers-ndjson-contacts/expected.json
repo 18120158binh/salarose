@@ -13,7 +13,7 @@
     },
     "contacts_dropped": {
       "email": 2,
-      "phone": 1
+      "phone": 0
     }
   },
   "rejects": [
@@ -68,10 +68,13 @@
       "customerKey": "c-2",
       "data": {
         "customer_id": "c-2",
+        "phone": "+8412",
         "vip": false
       },
       "emails": [],
-      "phones": []
+      "phones": [
+        "+8412"
+      ]
     },
     {
       "line": 8,
