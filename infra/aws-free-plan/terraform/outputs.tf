@@ -7,6 +7,10 @@ output "bucket" {
   value = aws_s3_bucket.flink.bucket
 }
 
+output "savepoint_bucket" {
+  value = module.savepoint_bucket.bucket
+}
+
 output "cognito_pool_id" {
   value = aws_cognito_user_pool.studio.id
 }

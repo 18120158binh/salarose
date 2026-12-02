@@ -13,6 +13,8 @@ locals {
   account_id = "582577265946"
   tags       = { project = "cdp-free-plan" }
   bucket     = "cdp-free-plan-${local.account_id}"
+  # Versioned, unlike the main bucket (REC-FR-04, REC-FR-11).
+  savepoint_bucket = "cdp-free-plan-savepoints-${local.account_id}"
   # The Free Plan accepts only Free Tier types (RunInstances refused m7i-flex.xlarge on 2026-11-07).
   # m7i-flex.large is the largest of them.
   instance_type = "m7i-flex.large"

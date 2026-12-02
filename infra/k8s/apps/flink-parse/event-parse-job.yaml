@@ -7,7 +7,7 @@ metadata:
 spec:
   flinkConfiguration:
     execution.checkpointing.dir: s3://BUCKET/flink/event-parse-job/checkpoints
-    execution.checkpointing.savepoint-dir: s3://BUCKET/flink/event-parse-job/savepoints
+    execution.checkpointing.savepoint-dir: s3://SAVEPOINT_BUCKET/event-parse-job
     high-availability.storageDir: s3://BUCKET/flink/event-parse-job/ha
   job:
     entryClass: com.cdp.platform.jobs.eventparser.EventParseJob

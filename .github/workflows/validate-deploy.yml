@@ -48,7 +48,7 @@ jobs:
           done
           kustomize build "$overlay" >/tmp/all.yaml
           cp /tmp/kustomization.yaml "$overlay/kustomization.yaml"
-          if grep -nE '\b(IP_DASHED|BUCKET|COGNITO_POOL_ID|COGNITO_CLIENT_ID)\b' /tmp/all.yaml; then
+          if grep -nE '\b(IP_DASHED|BUCKET|SAVEPOINT_BUCKET|COGNITO_POOL_ID|COGNITO_CLIENT_ID)\b' /tmp/all.yaml; then
             echo "a placeholder token survived the overlay" >&2
             exit 1
           fi
@@ -86,6 +86,10 @@ jobs:
           [[ -z $missing ]] || { echo "no RETAIN_ON_CANCELLATION in: $missing" >&2; exit 1; }
           missing=$(yq -N 'select(.kind == "FlinkDeployment" and (.spec.flinkConfiguration["kubernetes.operator.periodic.savepoint.interval"] != "1d" or .spec.flinkConfiguration["kubernetes.operator.savepoint.history.max.age"] != "7d" or .spec.flinkConfiguration["kubernetes.operator.savepoint.history.max.count"] != "30")) | .metadata.name' /tmp/all.yaml)
           [[ -z $missing ]] || { echo "no daily savepoint kept 7 days in: $missing" >&2; exit 1; }
+          # Savepoints go to the versioned savepoint bucket, never to the main bucket (REC-FR-04, REC-FR-11).
+          bucket=$(sed -n 's/^SAVEPOINT_BUCKET=//p' infra/k8s/envs/aws-free-plan/env.properties)
+          missing=$(yq -N "select(.kind == \"FlinkDeployment\" and (.spec.flinkConfiguration[\"execution.checkpointing.savepoint-dir\"] | test(\"^s3://$bucket/\") | not)) | .metadata.name" /tmp/all.yaml)
+          [[ -n $bucket && -z $missing ]] || { echo "savepoint-dir outside s3://$bucket/ in: $missing" >&2; exit 1; }
           (( $(yq -N 'select(.kind == "FlinkDeployment") | .metadata.name' /tmp/all.yaml | wc -l) >= 5 )) || { echo "fewer than 5 FlinkDeployments rendered" >&2; exit 1; }
           yq -e 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert == "FlinkSavepointScheduleLate")' /tmp/all.yaml >/dev/null
       - name: Test the pipeline alerts
@@ -120,6 +124,18 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false -input=false
       - run: terraform validate
+      # The main bucket holds the import drop zone and stays unversioned (REC-FR-11, DIM-NFR-08). Only the savepoint
+      # bucket module may turn versioning on, and only for the bucket it creates.
+      - name: Check the main bucket keeps no versions
+        run: |
+          files=$(grep -rl --include=*.tf --exclude-dir=.terraform 'resource "aws_s3_bucket_versioning"' . | sort)
+          [[ $files == ./modules/savepoint-bucket/main.tf ]] || { echo "versioning outside the savepoint bucket module: $files" >&2; exit 1; }
+          grep -q 'bucket = aws_s3_bucket.this.id' <(awk '/resource "aws_s3_bucket_versioning"/,/^}/' modules/savepoint-bucket/main.tf)
+          ! grep -rn --include=*.tf --exclude-dir=.terraform -A3 'modules/savepoint-bucket"' . | grep -q 'aws_s3_bucket\.flink' || { echo "the savepoint bucket module is given the main bucket" >&2; exit 1; }
+      # The savepoint bucket keeps versions, and expires only noncurrent ones after 7 days (REC-FR-04).
+      - name: Test the savepoint bucket
+        working-directory: infra/aws-free-plan/terraform/modules/savepoint-bucket
+        run: terraform init -input=false && terraform test
       # The drop zone's lifecycle rules (DIM-NFR-01), planned against a mocked provider.
       - name: Test the drop zone lifecycle
         working-directory: infra/aws-free-plan/terraform/modules/drop-zone-lifecycle

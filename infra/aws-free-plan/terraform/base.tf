@@ -95,6 +95,16 @@ resource "aws_iam_role_policy" "node" {
       },
       {
         Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${module.savepoint_bucket.arn}/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = module.savepoint_bucket.arn
+      },
+      {
+        Effect   = "Allow"
         Action   = "cognito-idp:DescribeUserPoolClient"
         Resource = aws_cognito_user_pool.studio.arn
       },
