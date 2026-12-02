@@ -75,6 +75,14 @@ class IdentifierNormalizerTest {
     }
 
     @Test
+    void anEmailWithNothingOnOneSideOfItsAtDoesNotFit() {
+        assertEquals(new Unfit(EMAIL), VN.normalize(EMAIL, "@x"));
+        assertEquals(new Unfit(EMAIL), VN.normalize(EMAIL, "a@"));
+        assertEquals(new Unfit(EMAIL), VN.normalize(EMAIL, " @ "));
+        assertEquals(new Normalized(EMAIL, "a@b"), VN.normalize(EMAIL, "A@B"));
+    }
+
+    @Test
     void aPhoneWithALetterOrMoreThanFifteenDigitsDoesNotFit() {
         assertEquals(new Unfit(PHONE), VN.normalize(PHONE, "+84 abc 345"));
         assertEquals(new Unfit(PHONE), VN.normalize(PHONE, "+1234567890123456"));
