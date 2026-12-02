@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { UserFacingError } from "shared/lib/userFacingError";
+import { UserFacingError } from "../lib/userFacingError";
 
 const KEY_PREFIX = "cdp_sk_";
 const HINT_LENGTH = KEY_PREFIX.length + 4;

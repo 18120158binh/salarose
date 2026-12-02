@@ -1,4 +1,4 @@
-import { parseKafkaConnection, type Env, type KafkaConnection } from "../../../shared/lib/kafkaConnection";
+import { parseKafkaConnection, type Env, type KafkaConnection } from "shared/lib/kafkaConnection";
 
 // A dead letter as the dead-letter browser lists it: every field of the record except its content
 // (DHL-FR-07). The field meanings are event ingestion's dead-letter shape.

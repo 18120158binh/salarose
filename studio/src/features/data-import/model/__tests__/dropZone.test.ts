@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { HeadObjectCommand, NotFound, S3Client } from "@aws-sdk/client-s3";
-import { createDropZone } from "../dropZone";
+import { createDropZone } from "shared/import/dropZone";
 
 jest.mock("server-only", () => ({}));
 

@@ -10,6 +10,12 @@ importers:
 
   shared:
     dependencies:
+      '@aws-sdk/client-s3':
+        specifier: 3.700.0
+        version: 3.700.0
+      '@aws-sdk/s3-request-presigner':
+        specifier: 3.700.0
+        version: 3.700.0
       '@base-ui/react':
         specifier: ^1.5.0
         version: 1.5.0(@date-fns/tz@1.5.0)(@types/react@19.2.15)(date-fns@4.3.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
@@ -25,6 +31,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      kafkajs:
+        specifier: ^2.2.4
+        version: 2.2.4
       lucide-react:
         specifier: ^1.17.0
         version: 1.17.0(react@19.2.6)

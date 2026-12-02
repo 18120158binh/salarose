@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import * as db from "@/lib/db";
 import { assertAdmin } from "@/shared/auth/session";
 import { UserFacingError, userFacingMessage } from "shared/lib/userFacingError";
-import { generateSourceKey, parseAppId } from "./sourceKeys";
+import { generateSourceKey, parseAppId } from "shared/ingestion/sourceKeys";
 
 // DIA-FR-16, DIA-FR-17, DHL-FR-04: only an admin creates or revokes a source key. Each action checks
 // the session and the role itself before it parses or writes anything.

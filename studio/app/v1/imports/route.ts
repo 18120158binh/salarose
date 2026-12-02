@@ -1,4 +1,4 @@
-import { createImport } from "../../../src/features/data-import/model/importApi";
+import { createImport } from "shared/import/importApi";
 
 export function POST(req: Request) {
   return createImport(req);

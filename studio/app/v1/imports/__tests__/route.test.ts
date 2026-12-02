@@ -3,9 +3,9 @@
  */
 import { createHash } from "node:crypto";
 import * as db from "@/lib/db";
-import type { DropZone, StoredObject } from "../../../../src/features/data-import/model/dropZone";
-import type { DatasetForKey, NewRun, RunState } from "../../../../src/features/data-import/model/importRuns";
-import { hashSourceKey } from "../../../../src/features/data-ingestion/model/sourceKeys";
+import type { DropZone, StoredObject } from "shared/import/dropZone";
+import type { DatasetForKey, NewRun, RunState } from "shared/import/importRuns";
+import { hashSourceKey } from "shared/ingestion/sourceKeys";
 import { GET } from "../[run_id]/route";
 import { POST as COMPLETE } from "../[run_id]/complete/route";
 import { POST as RECORDS } from "../../records/[record_type]/route";
@@ -32,7 +32,7 @@ const mockStore = {
   revokedKeys: new Set<string>(),
   runs: new Map<string, FakeRun>(),
 };
-jest.mock("../../../../src/features/data-import/model/importRuns", () => {
+jest.mock("shared/import/importRuns", () => {
   const live = ["queued", "validating", "quarantined", "approved", "applying", "applied"];
   return {
     findDatasetForKey: async (name: string, keyId: string): Promise<DatasetForKey | null> => {
@@ -96,8 +96,8 @@ const mockDropZone: DropZone = {
     mockPuts.push({ fileKey, body: body.toString("utf8"), sha256 });
   },
 };
-jest.mock("../../../../src/features/data-import/model/dropZone", () => ({
-  ...jest.requireActual("../../../../src/features/data-import/model/dropZone"),
+jest.mock("shared/import/dropZone", () => ({
+  ...jest.requireActual("shared/import/dropZone"),
   createDropZone: () => mockDropZone,
 }));
 

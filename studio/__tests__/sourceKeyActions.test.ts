@@ -37,7 +37,7 @@ jest.mock("../../shared/node_modules/pg", () => {
 
 import { createSourceKeyAction, revokeSourceKeyAction } from "@/app/actions";
 import { findSourceKeyByHash } from "@/lib/db";
-import { hashSourceKey } from "../src/features/data-ingestion/model/sourceKeys";
+import { hashSourceKey } from "shared/ingestion/sourceKeys";
 
 beforeAll(() => {
   process.env.DATABASE_URL = "postgres://test";

@@ -8,7 +8,7 @@ import { parseSegmentId, parseSegmentInput } from "shared/lib/segments";
 import { UserFacingError, userFacingMessage } from "shared/lib/userFacingError";
 import { parseCampaignForPublish, parseJourney } from "@/entities/journey/model/parseCampaign";
 import { flattenCampaignTree } from "@/entities/journey/model/utils";
-import { generateSourceKey, parseAppId } from "../src/features/data-ingestion/model/sourceKeys";
+import { generateSourceKey, parseAppId } from "shared/ingestion/sourceKeys";
 import type { UserEventPageCursor } from "./types";
 
 // Server Action: Get Campaign Node Stats. A failure is not zero users, so it returns an error and

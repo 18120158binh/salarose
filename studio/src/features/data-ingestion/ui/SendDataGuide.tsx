@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { SectionCard } from "@/shared/ui/v2/SectionCard";
 import { eventsUrl, STUDIO_ADDRESS_PLACEHOLDER } from "../model/ingestAddress";
-import { MAX_BATCH_EVENTS } from "../model/businessEvents";
+import { MAX_BATCH_EVENTS } from "shared/ingestion/businessEvents";
 import { CopyButton } from "./CopyButton";
 
 export function eventsCurl(origin: string | null): string {

@@ -1,6 +1,6 @@
-import { handleBatch } from "../../../src/features/data-ingestion/model/batchRoute";
-import { publishPersonEvents } from "../../../src/features/data-ingestion/model/businessEventProducer";
-import { validatePersonEvents } from "../../../src/features/data-ingestion/model/personEvents";
+import { handleBatch } from "shared/ingestion/batchRoute";
+import { publishPersonEvents } from "shared/ingestion/businessEventProducer";
+import { validatePersonEvents } from "shared/ingestion/personEvents";
 
 // Person events, which event ingestion parses and stitches like tracker hits (DIA-FR-07).
 export function POST(req: Request) {

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { EventKind } from "shared/lib/eventCatalog";
-import { businessEventKey, validateBusinessEvents } from "../businessEvents";
+import { businessEventKey, validateBusinessEvents } from "shared/ingestion/businessEvents";
 
 const catalog = new Map<string, EventKind>([
   ["price_drop", { kind: "business", itemKey: "product.id" }],

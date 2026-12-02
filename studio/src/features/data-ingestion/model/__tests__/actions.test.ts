@@ -25,7 +25,7 @@ jest.mock("@/lib/db", () => ({
 import * as db from "@/lib/db";
 import { SESSION_COOKIE } from "@/shared/auth/constants";
 import { createSourceKeyAction, revokeSourceKeyAction } from "../actions";
-import { hashSourceKey } from "../sourceKeys";
+import { hashSourceKey } from "shared/ingestion/sourceKeys";
 
 const SECRET = "test-session-secret-0123456789-abcdef";
 
