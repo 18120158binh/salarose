@@ -1,0 +1,48 @@
+# promtool test rules input for FlinkSavepointScheduleLate (REC-NFR-04). The validate-deploy workflow extracts the
+# groups of pipeline-alerts.yaml to rules.yaml next to this file and runs promtool on it.
+rule_files:
+  - rules.yaml
+evaluation_interval: 5m
+tests:
+  # The newest scheduled savepoint completed at time 0. At 25h no alert fires; at 26h05m one does.
+  - interval: 5m
+    input_series:
+      - series: flink_snapshot_result_timestamp_seconds{namespace="cdp", job="customer-decision-job", snapshot_type="SAVEPOINT", trigger_type="PERIODIC", state="COMPLETED"}
+        values: 0x320
+      # An upgrade savepoint is newer, but it is not a scheduled one.
+      - series: flink_snapshot_result_timestamp_seconds{namespace="cdp", job="customer-decision-job", snapshot_type="SAVEPOINT", trigger_type="UPGRADE", state="COMPLETED"}
+        values: 3600x320
+      - series: flink_deployment_created_timestamp_seconds{namespace="cdp", job="customer-decision-job"}
+        values: -86400x320
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: FlinkSavepointScheduleLate
+        exp_alerts: []
+      - eval_time: 26h5m
+        alertname: FlinkSavepointScheduleLate
+        exp_alerts:
+          - exp_labels: {job: customer-decision-job, severity: warning}
+            exp_annotations:
+              summary: customer-decision-job has had no scheduled savepoint for 1d 2h 5m 0s
+              description: >-
+                The operator triggers a savepoint a day and keeps 7 days of them (REC-NFR-04). Check the job's
+                FlinkStateSnapshot resources (snapshot.trigger-type=PERIODIC) for a FAILED or ABANDONED one and its
+                error. The job keeps running; a rollback can only reach the last savepoint.
+  # A job created 27 hours ago that never completed a scheduled savepoint alerts; one created 25 hours ago does not.
+  - interval: 5m
+    input_series:
+      - series: flink_deployment_created_timestamp_seconds{namespace="cdp", job="event-parse-job"}
+        values: -97200x12
+      - series: flink_deployment_created_timestamp_seconds{namespace="cdp", job="campaign-outbox-job"}
+        values: -90000x12
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: FlinkSavepointScheduleLate
+        exp_alerts:
+          - exp_labels: {job: event-parse-job, severity: warning}
+            exp_annotations:
+              summary: event-parse-job has had no scheduled savepoint for 1d 3h 0m 0s
+              description: >-
+                The operator triggers a savepoint a day and keeps 7 days of them (REC-NFR-04). Check the job's
+                FlinkStateSnapshot resources (snapshot.trigger-type=PERIODIC) for a FAILED or ABANDONED one and its
+                error. The job keeps running; a rollback can only reach the last savepoint.
