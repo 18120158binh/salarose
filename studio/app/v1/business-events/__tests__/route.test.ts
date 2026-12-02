@@ -2,14 +2,14 @@
  * @jest-environment node
  */
 import * as db from "@/lib/db";
-import { publishBusinessEvents } from "../../../../src/features/data-ingestion/model/businessEventProducer";
-import { hashSourceKey } from "../../../../src/features/data-ingestion/model/sourceKeys";
+import { publishBusinessEvents } from "shared/ingestion/businessEventProducer";
+import { hashSourceKey } from "shared/ingestion/sourceKeys";
 import { POST } from "../route";
 
 jest.mock("server-only", () => ({}));
 jest.mock("@/lib/db", () => ({ findSourceKeyByHash: jest.fn(), getCatalogEventKinds: jest.fn() }));
-jest.mock("../../../../src/features/data-ingestion/model/businessEventProducer", () => ({
-  ...jest.requireActual("../../../../src/features/data-ingestion/model/businessEventProducer"),
+jest.mock("shared/ingestion/businessEventProducer", () => ({
+  ...jest.requireActual("shared/ingestion/businessEventProducer"),
   publishBusinessEvents: jest.fn(),
 }));
 

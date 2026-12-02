@@ -1,6 +1,4 @@
-import "server-only";
-import { inTransaction, type RunQuery } from "@/lib/db";
-import { runOn } from "./server";
+import { inTransaction, type RunQuery } from "../lib/db";
 
 // The import_runs rows and scope reads behind the batch API. Each run transition is one
 // conditional update from the state it leaves, as the import applier's run states require.
@@ -65,7 +63,7 @@ function iso(value: unknown): string | null {
 }
 
 async function query<T>(work: (run: RunQuery) => Promise<T>): Promise<T> {
-  return inTransaction((client) => work(runOn(client)));
+  return inTransaction((client) => work(async (sql) => (await client.query(sql.text, sql.values)).rows));
 }
 
 export function findDatasetForKey(name: string, sourceKeyId: string): Promise<DatasetForKey | null> {

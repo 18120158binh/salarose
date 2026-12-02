@@ -20,13 +20,13 @@ verified_at: 6c15fc1d
 ## DIA-KI-02. The app does not refuse plain HTTP
 
 - **Symptom.** A request that reaches the app over HTTP is served, and its source key crosses the network in clear text.
-- **Cause.** `authenticateSourceKey` in `src/features/data-ingestion/model/sourceKeyAuth.ts`, which both routes and the data import routes use, does not check the scheme. It relies on the ingress to terminate TLS and redirect HTTP.
+- **Cause.** `authenticateSourceKey` in `shared/ingestion/sourceKeyAuth.ts`, which both routes and the data import routes use, does not check the scheme. It relies on the ingress to terminate TLS and redirect HTTP.
 - **Evidence.** Read from the code. Whether each deployment's ingress redirects HTTP is not checked.
 
 ## DIA-KI-04. Event writes queue behind one Kafka transaction per process
 
 - **Symptom.** Each `studio` replica commits one request's batch at a time, so all source keys together get at most one Kafka commit round trip per request per replica. Several keys each posting at the default 100 requests per second can wait or time out before any reaches its rate limit.
-- **Cause.** `publish` in `src/features/data-ingestion/model/businessEventProducer.ts` chains every request of both routes on one queue, because a transactional producer runs one transaction at a time. `POST /v1/events` shares it, so person and business events wait for each other.
+- **Cause.** `publish` in `shared/ingestion/businessEventProducer.ts` chains every request of both routes on one queue, because a transactional producer runs one transaction at a time. `POST /v1/events` shares it, so person and business events wait for each other.
 - **Evidence.** Read from the code. Throughput is not measured.
 
 ## DIA-KI-05. An app id can hold only one key

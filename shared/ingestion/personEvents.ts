@@ -1,4 +1,4 @@
-import type { EventKind } from "shared/lib/eventCatalog";
+import type { EventKind } from "../lib/eventCatalog";
 import { type BatchResult, isObject, parseEventTime, UUID } from "./businessEvents";
 
 // The message on the ingestion-api-events topic, which event ingestion reads next to the

@@ -1,7 +1,5 @@
-import "server-only";
-import { NextResponse } from "next/server";
-import * as db from "@/lib/db";
-import type { EventKind } from "shared/lib/eventCatalog";
+import * as db from "../lib/db";
+import type { EventKind } from "../lib/eventCatalog";
 import { type BatchResult, batchEvents, eventNames, MAX_BATCH_BYTES, MAX_BATCH_EVENTS } from "./businessEvents";
 import { parseProducerConfig } from "./businessEventProducer";
 import { authenticateSourceKey, failure, readCapped } from "./sourceKeyAuth";
@@ -65,7 +63,7 @@ export async function handleBatch<T>(req: Request, route: BatchRoute<T>) {
     }
   }
 
-  return NextResponse.json({ accepted: result.accepted.length, rejected: result.rejected });
+  return Response.json({ accepted: result.accepted.length, rejected: result.rejected });
 }
 
 function tooLarge() {

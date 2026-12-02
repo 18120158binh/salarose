@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { bearerKey, generateSourceKey, hashSourceKey, parseAppId } from "../sourceKeys";
+import { bearerKey, generateSourceKey, hashSourceKey, parseAppId } from "shared/ingestion/sourceKeys";
 
 describe("source keys", () => {
   it("gives each new key a hash that matches it and a hint that does not reveal it", () => {

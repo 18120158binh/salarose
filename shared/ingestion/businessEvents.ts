@@ -1,4 +1,4 @@
-import type { EventKind } from "shared/lib/eventCatalog";
+import type { EventKind } from "../lib/eventCatalog";
 
 // DIA-NFR-01
 export const MAX_BATCH_EVENTS = 500;

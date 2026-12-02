@@ -1,8 +1,6 @@
-import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import { NextResponse } from "next/server";
-import type { StoredSourceKey } from "@/lib/db";
-import { authenticateSourceKey, failure, readCapped } from "../../data-ingestion/model/sourceKeyAuth";
+import type { StoredSourceKey } from "../lib/db";
+import { authenticateSourceKey, failure, readCapped } from "../ingestion/sourceKeyAuth";
 import { createDropZone, type DropZone, dropZoneBucket } from "./dropZone";
 import {
   type DatasetForKey,
@@ -47,7 +45,7 @@ interface CreateImport {
   format: Format;
 }
 
-type Parsed<T> = { ok: true; value: T } | { ok: false; response: NextResponse };
+type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
 
 function parseCreateImport(text: string): Parsed<CreateImport> {
   const bad = (error: string): Parsed<CreateImport> => ({ ok: false, response: failure(400, error) });
@@ -91,7 +89,7 @@ export function incomingFileKey(appId: string, recordType: string, now: Date, ru
 async function datasetFor(
   source: StoredSourceKey,
   recordType: string,
-): Promise<{ ok: true; dataset: DatasetForKey } | { ok: false; response: NextResponse }> {
+): Promise<{ ok: true; dataset: DatasetForKey } | { ok: false; response: Response }> {
   let dataset: DatasetForKey | null;
   try {
     dataset = await findDatasetForKey(recordType, source.id);
@@ -109,7 +107,7 @@ async function datasetFor(
 }
 
 /** POST /v1/imports */
-export async function createImport(req: Request): Promise<NextResponse> {
+export async function createImport(req: Request): Promise<Response> {
   const auth = await authenticateSourceKey(req, LABEL);
   if (!auth.ok) return auth.response;
   const { source } = auth;
@@ -132,7 +130,7 @@ export async function createImport(req: Request): Promise<NextResponse> {
 
   try {
     const duplicate = await findLiveRunBySha(dataset.id, request.sha256);
-    if (duplicate) return NextResponse.json({ run_id: duplicate.id, state: duplicate.state, duplicate: true });
+    if (duplicate) return Response.json({ run_id: duplicate.id, state: duplicate.state, duplicate: true });
 
     const now = new Date();
     const runId = randomUUID();
@@ -151,7 +149,7 @@ export async function createImport(req: Request): Promise<NextResponse> {
       sha256: request.sha256,
       state: "uploading",
     });
-    return NextResponse.json(
+    return Response.json(
       {
         run_id: runId,
         state: "uploading",
@@ -166,7 +164,7 @@ export async function createImport(req: Request): Promise<NextResponse> {
   }
 }
 
-async function runOfSource(source: StoredSourceKey, runId: string): Promise<{ ok: true; run: StoredRun } | { ok: false; response: NextResponse }> {
+async function runOfSource(source: StoredSourceKey, runId: string): Promise<{ ok: true; run: StoredRun } | { ok: false; response: Response }> {
   if (!UUID.test(runId)) return { ok: false, response: runNotFound() };
   try {
     const run = await findRunOfWriter(runId, source.id);
@@ -178,7 +176,7 @@ async function runOfSource(source: StoredSourceKey, runId: string): Promise<{ ok
 }
 
 /** POST /v1/imports/{run_id}/complete */
-export async function completeImport(req: Request, runId: string): Promise<NextResponse> {
+export async function completeImport(req: Request, runId: string): Promise<Response> {
   const auth = await authenticateSourceKey(req, LABEL);
   if (!auth.ok) return auth.response;
   const { source } = auth;
@@ -188,7 +186,7 @@ export async function completeImport(req: Request, runId: string): Promise<NextR
   const { run } = found;
   if (run.state === "expired") return failure(409, "run_expired");
   // DIM-FR-11: a retried complete is safe.
-  if (run.state !== "uploading") return NextResponse.json({ run_id: run.id, state: run.state });
+  if (run.state !== "uploading") return Response.json({ run_id: run.id, state: run.state });
 
   const dropZone = dropZoneFromEnv();
   if (!dropZone) {
@@ -202,7 +200,7 @@ export async function completeImport(req: Request, runId: string): Promise<NextR
     if (stored.sha256 !== run.sha256) return failure(422, "checksum_mismatch");
     const state = await queueUploadedRun(run.id);
     if (state === "expired") return failure(409, "run_expired");
-    return NextResponse.json({ run_id: run.id, state });
+    return Response.json({ run_id: run.id, state });
   } catch (error) {
     console.error(`${LABEL} from ${source.appId}: completing run ${run.id} failed:`, error);
     return unavailable();
@@ -210,13 +208,13 @@ export async function completeImport(req: Request, runId: string): Promise<NextR
 }
 
 /** GET /v1/imports/{run_id}: the state and the report, never a row value (DIM-FR-13). */
-export async function getImport(req: Request, runId: string): Promise<NextResponse> {
+export async function getImport(req: Request, runId: string): Promise<Response> {
   const auth = await authenticateSourceKey(req, LABEL);
   if (!auth.ok) return auth.response;
   const found = await runOfSource(auth.source, runId);
   if (!found.ok) return found.response;
   const { run } = found;
-  return NextResponse.json({
+  return Response.json({
     run_id: run.id,
     record_type: run.recordType,
     state: run.state,
@@ -246,7 +244,7 @@ function parseRecords(text: string): Parsed<object[]> {
 }
 
 /** POST /v1/records/{record_type}: one NDJSON file in the drop zone and one queued run (DIM-FR-12). */
-export async function postRecords(req: Request, recordType: string): Promise<NextResponse> {
+export async function postRecords(req: Request, recordType: string): Promise<Response> {
   const auth = await authenticateSourceKey(req, LABEL);
   if (!auth.ok) return auth.response;
   const { source } = auth;
@@ -293,5 +291,5 @@ export async function postRecords(req: Request, recordType: string): Promise<Nex
     console.error(`${LABEL} from ${source.appId}: storing a records batch failed:`, error);
     return unavailable();
   }
-  return NextResponse.json({ run_id: runId, state: "queued" }, { status: 202 });
+  return Response.json({ run_id: runId, state: "queued" }, { status: 202 });
 }

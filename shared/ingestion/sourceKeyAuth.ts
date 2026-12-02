@@ -1,6 +1,4 @@
-import "server-only";
-import { NextResponse } from "next/server";
-import * as db from "@/lib/db";
+import * as db from "../lib/db";
 import { createKeyRateLimiter, parseRequestsPerSecond } from "./rateLimit";
 import { bearerKey, hashSourceKey } from "./sourceKeys";
 
@@ -9,10 +7,10 @@ import { bearerKey, hashSourceKey } from "./sourceKeys";
 // them (DIA-NFR-02, DIM-NFR-05).
 const rateLimiter = createKeyRateLimiter();
 
-export type AuthenticatedSource = { ok: true; source: db.StoredSourceKey } | { ok: false; response: NextResponse };
+export type AuthenticatedSource = { ok: true; source: db.StoredSourceKey } | { ok: false; response: Response };
 
-export function failure(status: number, error: string, headers?: Record<string, string>): NextResponse {
-  return NextResponse.json({ error }, { status, headers });
+export function failure(status: number, error: string, headers?: Record<string, string>): Response {
+  return Response.json({ error }, { status, headers });
 }
 
 /**

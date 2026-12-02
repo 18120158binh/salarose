@@ -1,7 +1,6 @@
-import "server-only";
 import { hostname } from "node:os";
 import { Kafka, type Producer } from "kafkajs";
-import { parseKafkaConnection, type Env, type KafkaConnection } from "../../../shared/lib/kafkaConnection";
+import { parseKafkaConnection, type Env, type KafkaConnection } from "../lib/kafkaConnection";
 import { businessEventKey, type BusinessEventRecord } from "./businessEvents";
 import { personEventKey, type PersonEventRecord } from "./personEvents";
 
