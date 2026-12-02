@@ -21,6 +21,7 @@ JOB_TESTS = {
     "event-processor": ("event-processor/src/test", "*.java"),
     "studio": ("studio", "*.test.ts*"),
     "pull-request-tool": (".agents/skills/pull-request/scripts", "test_*.py"),
+    "deploy-tool": (".agents/skills/deploy/scripts", "test_*.py"),
     "simulator": ("simulator/tests", "test_*.py"),
     "db-migrations": ("infra/db", "test-*.sh"),
 }
