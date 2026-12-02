@@ -1,8 +1,8 @@
 ---
 title: Platform console known issues
 contract: ../../features/platform-console.md
-updated: 2026-11-08
-verified_at: none, read from the change that adds the console, before it was committed
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Platform console known issues

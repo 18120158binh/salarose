@@ -2,7 +2,7 @@
 title: Identifiers known issues
 contract: ../../../architecture/components/identity/identifiers.md
 updated: 2026-12-02
-verified_at: 438f24af
+verified_at: 94bb994
 ---
 
 # Identifiers known issues

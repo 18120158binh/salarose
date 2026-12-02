@@ -1,8 +1,8 @@
 ---
 title: Business event fan-out known issues
 contract: ../../architecture/components/business-event-fan-out.md
-updated: 2026-11-14
-verified_at: 5ee5ce0
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Business event fan-out known issues

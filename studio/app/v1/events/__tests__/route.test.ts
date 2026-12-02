@@ -57,7 +57,7 @@ async function post(body: unknown, authorization: string | null = `Bearer ${key}
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
   );
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, retryAfter: response.headers.get("Retry-After"), body: await response.json() };
 }
 
 function published() {
@@ -79,6 +79,7 @@ describe("POST /v1/events", () => {
 
     expect(result).toEqual({
       status: 200,
+      retryAfter: null,
       body: { accepted: 1, rejected: [{ index: 1, event_id: "not-a-uuid", reason: "event_id must be a UUID" }] },
     });
     expect(published()).toEqual([
@@ -165,6 +166,54 @@ describe("POST /v1/events", () => {
       ],
     });
     expect(published()).toMatchObject([{ user_id: null, anonymous_id: "a1b2c3", event_time: 1792314782120 }]);
+  });
+
+  it("writes the same event_id each time the same batch is posted, so downstream counts it once", async () => {
+    // Customer decision skips an event_id it already counted for the customer (DIA-FR-08), so the
+    // route's part is to forward the sender's id unchanged and never mint one of its own.
+    const batch = { events: [purchase, { ...purchase, event_id: "0f6c2d1e-7a3b-4e8c-9d10-2b3c4d5e6f70" }] };
+
+    const first = await post(batch);
+    const second = await post(batch);
+
+    expect(first.body).toEqual({ accepted: 2, rejected: [] });
+    expect(second.body).toEqual(first.body);
+    const [firstWrite, secondWrite] = jest.mocked(publishPersonEvents).mock.calls.map(([, records]) => records);
+    expect(secondWrite).toEqual(firstWrite);
+    expect(firstWrite.map((record) => record.event_id)).toEqual([
+      purchase.event_id,
+      "0f6c2d1e-7a3b-4e8c-9d10-2b3c4d5e6f70",
+    ]);
+  });
+
+  it("answers 413 for 501 events and writes nothing", async () => {
+    const events = Array.from({ length: 501 }, () => purchase);
+
+    expect((await post({ events })).status).toBe(413);
+    expect(publishPersonEvents).not.toHaveBeenCalled();
+  });
+
+  it("accepts 500 events", async () => {
+    expect((await post({ events: Array.from({ length: 500 }, () => purchase) })).body.accepted).toBe(500);
+  });
+
+  it("answers 413 for a body over 1 MiB and writes nothing", async () => {
+    const big = { ...purchase, attributes: { note: "x".repeat(1024 * 1024) } };
+
+    expect((await post({ events: [big] })).status).toBe(413);
+    expect(publishPersonEvents).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 with Retry-After over the key's rate limit", async () => {
+    process.env.INGESTION_RATE_LIMIT_PER_SECOND = "2";
+
+    expect((await post({ events: [purchase] })).status).toBe(200);
+    expect((await post({ events: [purchase] })).status).toBe(200);
+    const third = await post({ events: [purchase] });
+
+    expect(third.status).toBe(429);
+    expect(third.retryAfter).toBe("1");
+    expect(publishPersonEvents).toHaveBeenCalledTimes(2);
   });
 
   it("answers 503 and stores nothing when Kafka refuses the batch", async () => {

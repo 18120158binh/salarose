@@ -2,7 +2,7 @@
 title: Identity graph known issues
 contract: ../../../architecture/components/identity/identity-graph.md
 updated: 2026-12-02
-verified_at: 1e59e806
+verified_at: 94bb994
 ---
 
 # Identity graph known issues

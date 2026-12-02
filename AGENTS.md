@@ -151,6 +151,7 @@ bash infra/db/test-migrations.sh
 # studio
 pnpm --filter studio test
 pnpm --filter studio lint
+pnpm --filter studio exec tsc --noEmit   # type-checks the tests too, which the build skips
 pnpm studio:build
 ```
 

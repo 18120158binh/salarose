@@ -1,8 +1,8 @@
 ---
 title: Event ingestion known issues
 contract: ../../architecture/components/event-ingestion.md
-updated: 2026-11-08
-verified_at: f971ed5a
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Event ingestion known issues
@@ -17,7 +17,7 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`.
 ## ING-KI-12. Anyone can send events, with any user id
 
 - **Symptom.** Anyone who knows the collector URL can post hits. A forged hit that carries another person's `uid` and a `duid` joins the sender's device to that person in identity stitching. The sender's later events then count toward that person's metrics, and can move that person through journeys and send them notifications. A forged hit with a `uid` and no `duid` takes that person's `canon_id` straight from the identity graph.
-- **Cause.** `infra/local/collector.config` sets no authentication, origin check, or rate limit. It listens on `0.0.0.0` port 8080 (lines 4 and 5), and `infra/local/docker-compose.yml` publishes that port (line 46). The [runtime checklist](../../../../.agents/skills/deploy/references/runtime-checklist.md) deploys every target with the same file. `ParseSnowplowEvent.processEvent` in `jobs/eventparser/transforms/ParseSnowplowEvent.java` trusts `uid` as sent, after placeholder normalization (line 208). [Onboarding a customer](../../operations/onboard-a-customer.md) says the collector has no authentication, but no contract records what that means for identity.
+- **Cause.** `infra/local/collector.config` sets no authentication, origin check, or rate limit. It listens on `0.0.0.0` port 8080 (lines 4 and 5), and `infra/local/docker-compose.yml` publishes that port (line 47). The [runtime checklist](../../../../.agents/skills/deploy/references/runtime-checklist.md) deploys every target with the same file. `ParseSnowplowEvent.processEvent` in `jobs/eventparser/transforms/ParseSnowplowEvent.java` trusts `uid` as sent, after placeholder normalization (line 210). [Onboarding a customer](../../operations/onboard-a-customer.md) says the collector has no authentication, but no contract records what that means for identity.
 - **Evidence.** Read from the config and the code at `f971ed5a`. That the OpenSnowcat collector has no authentication setting is inferred from upstream Snowplow collectors, which accept hits from browsers that cannot keep a secret. The onboarding guide cites the OpenSnowcat 1.2.1 source for its CORS behavior: it echoes any `Origin` with credentials allowed. The effect on stitching and journeys is inferred from the code and [decision 0012](../../architecture/decisions/0012-resolve-events-without-a-device-from-the-durable-copy.md). Not reproduced.
 - **Fix direction.** Put a rate limit and an origin allow list in front of the collector. Decide in the [identity stitching contract](../../architecture/components/identity/identity-stitching.md) which sources may set `uid`, for example only server-side trackers or a signed login token.
 

@@ -2,7 +2,7 @@
 title: Identity merges known issues
 contract: ../../../architecture/components/identity/identity-merges.md
 updated: 2026-12-02
-verified_at: 1e59e806
+verified_at: 94bb994
 ---
 
 # Identity merges known issues
