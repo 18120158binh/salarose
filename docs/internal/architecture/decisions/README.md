@@ -63,6 +63,6 @@ Each record explains one choice that shapes the architecture: the context, the d
 | [0057](0057-run-the-data-ingestion-api-as-its-own-service.md) | Run the data ingestion API as its own service, outside studio | Accepted | 2026-11-17 |
 | [0058](0058-read-recent-analytics-from-postgres-and-history-from-the-lakehouse.md) | Read recent analytics from Postgres and history from the lakehouse | Accepted | 2026-11-17 |
 | [0059](0059-compute-node-stats-as-a-materialized-view-over-hot-and-moved-counts.md) | Compute node stats as a materialized view over the hot and moved counts | Accepted | 2026-11-18 |
-| [0060](0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md) | Store the identity graph in Postgres and cache it in the stitcher | Proposed | 2026-12-02 |
+| [0060](0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md) | Store the identity graph in Postgres and cache it in the stitcher | Accepted | 2026-12-02 |
 
 To add a decision, copy [the template](../../_templates/decision.md) to the next free number. Never edit an accepted record to reverse it. Write a new record and set `superseded_by` on the old one.

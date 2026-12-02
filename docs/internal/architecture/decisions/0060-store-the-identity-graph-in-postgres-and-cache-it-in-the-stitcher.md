@@ -1,7 +1,7 @@
 ---
 title: Store the identity graph in Postgres and cache it in the stitcher
 id: "0060"
-status: proposed
+status: accepted
 date: 2026-12-02
 tags: [identity, storage, postgres, flink, state]
 supersedes: []
