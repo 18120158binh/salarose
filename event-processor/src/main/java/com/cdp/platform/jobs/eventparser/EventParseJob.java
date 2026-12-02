@@ -40,7 +40,6 @@ import com.cdp.platform.jobs.eventparser.volume.EventVolumeCounter;
 import com.cdp.platform.shared.config.DatabaseConfig;
 import com.cdp.platform.shared.config.KafkaSecurityConfig;
 import com.cdp.platform.shared.db.repositories.EventVolumeTable;
-import com.cdp.platform.shared.db.repositories.IdentityGraphRepository;
 import com.cdp.platform.shared.db.repositories.UserEventCatalogRepository;
 import com.cdp.platform.shared.db.sinks.JdbcSinkOptions;
 import com.cdp.platform.shared.identity.IdentifierNormalizer;
@@ -96,9 +95,6 @@ public class EventParseJob {
         PlaceholderIds placeholderIds = PlaceholderIds.fromEnvironment();
         LegacyContextPrefix legacyPrefix = LegacyContextPrefix.fromEnvironment();
         int deadLetterPayloadLimit = DeadLetter.payloadLimit(System.getenv(DeadLetter.PAYLOAD_LIMIT_VARIABLE));
-        JdbcExecutionOptions identityBatches = JdbcSinkOptions
-            .batches(Integer.parseInt(System.getenv().getOrDefault("JDBC_BATCH_SIZE", "200")),
-                TimeUtils.parseDuration(System.getenv().getOrDefault("JDBC_BATCH_INTERVAL", "200ms")));
         // A batch keeps one total per row, so a longer interval writes fewer rows.
         JdbcExecutionOptions volumeBatches = JdbcSinkOptions
             .batches(Integer.parseInt(System.getenv().getOrDefault("JDBC_BATCH_SIZE", "200")),
@@ -279,10 +275,6 @@ public class EventParseJob {
             .uid("dead-letter-sink");
 
         EventVolumeTable.attach(EventVolumeCounter.totals(gatedStream, deadLetters), databaseConfig, volumeBatches);
-
-        IdentityGraphRepository
-            .attach(stitchedStream.getSideOutput(IdentityStitcherFunction.DEVICE_MAPPINGS), databaseConfig,
-                identityBatches);
 
         stitchedStream
             .getSideOutput(IdentityStitcherFunction.MERGES)

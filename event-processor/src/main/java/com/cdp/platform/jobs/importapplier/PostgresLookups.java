@@ -11,13 +11,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.cdp.platform.shared.db.repositories.IdentityGraphTable;
+import com.cdp.platform.shared.db.repositories.IdentityIdentifiersTable;
 import com.cdp.platform.shared.db.repositories.ImportIdentifiersTable;
 import com.cdp.platform.shared.db.repositories.ImportRecordsTable;
 
 /**
- * {@link Lookups} on the two Postgres clusters: {@code identity_graph} on the
- * main one, and the import store. Every statement only reads.
+ * {@link Lookups} on the two Postgres clusters: {@code identity_identifiers} on
+ * the main one, and the import store. Every statement only reads.
  */
 final class PostgresLookups implements Lookups {
 
@@ -31,10 +31,7 @@ final class PostgresLookups implements Lookups {
 
     @Override
     public int matchedUserIds(List<String> customerKeys) {
-        String sql = "SELECT count(DISTINCT %s) FROM %s WHERE %s = ANY(?)"
-            .formatted(IdentityGraphTable.USER_ID,
-                IdentityGraphTable.TABLE_NAME, IdentityGraphTable.USER_ID);
-        return (int) count(main, sql, customerKeys, null);
+        return (int) count(main, IdentityIdentifiersTable.HELD_USER_IDS_SQL, customerKeys, null);
     }
 
     @Override

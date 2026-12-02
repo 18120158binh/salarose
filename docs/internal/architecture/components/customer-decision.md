@@ -7,7 +7,7 @@ implementation: partial
 area: event-processor
 tags: [rules, metrics, predicates, flink, journeys]
 created: 2026-10-14
-updated: 2026-11-17
+updated: 2026-12-02
 version: 2.4
 known_issues: ../../known-issues/components/customer-decision.md
 ---
@@ -408,9 +408,9 @@ The defaults below are configurable. [Configuration](../../operations/configurat
 | Out | Kafka `segment-membership-changes` | Membership change: `canon_id`, `segment_id`, `entered` or `exited`, the `event_id` that caused it, and the event time. Key `canon_id`. Read by [business event fan-out](business-event-fan-out.md#interfaces) and the [profile writer](profile-writer.md#segment-membership). |
 | In | Kafka `current-member-entries` | One current member to enter: `schema_version`, `canon_id`, `campaign_id`, `segment_id`, `graph_version`, and `entry_time`. Key `canon_id`. From the [segment membership pass](segment-membership-pass.md#current-members-at-publish). |
 | In | Kafka `journey-engine-segment-checks` | Segment check, key `canon_id`, from [journey execution](journey-execution.md#segment-checks) |
-| In | `customer_profiles` | The profile fields that a candidate's conditions name, matched on `cdp_uuid` by the `user_id`, else by the `user_id` of the newest `identity_graph` row of the person's `canon_id` that has one, else no profile. A blank `user_id` is none. No profile gives an empty profile. |
+| In | `customer_profiles` | The profile fields that a candidate's conditions name, matched on `cdp_uuid` by the `user_id`, else by the `user_id` that `identity_identifiers` holds for the person's `canon_id`, else no profile. A blank `user_id` is none. No profile gives an empty profile. |
 | In | `customer_attributes` | The imported fields that a candidate's conditions name, by `customer_key` equal to the `user_id` the `customer_profiles` lookup uses, and `source_id`. The [import metric pass](import-metric-pass.md) is its only writer. No row gives no value. |
-| In | `identity_graph` | The `user_id` of the person's `canon_id`, for the profile lookup of an event without one |
+| In | `identity_identifiers` | The `user_id` of the person's `canon_id`, for the profile lookup of an event without one |
 | Out | Kafka `customer-profile-mutations` | Mutation, key `canon_id` |
 | Out | Kafka `journey-engine-matched-events` | Trigger, key `canon_id` + U+001F + `campaign_id` |
 
@@ -531,9 +531,9 @@ A membership change:
 - Given `user_metrics` unreachable, when a rule needs a series missing from state, then the job emits nothing for that event and restarts from the last checkpoint. (DEC-NFR-12)
 - Given a profile lookup that failed while `customer_profiles` was unreachable, when the person's next lookup runs after it is back, then it finds the profile. (DEC-NFR-08)
 - Given an event with a `user_id` and a profile condition left to evaluate, then the profile is the one whose `cdp_uuid` is that `user_id`. (DEC-FR-13)
-- Given an event without a `user_id`, whose `canon_id` has a `user_id` in `identity_graph`, then the profile is the one whose `cdp_uuid` is that `user_id`. (DEC-FR-13)
-- Given an event without a `user_id`, whose `canon_id` has none in `identity_graph`, then the profile is empty and its profile conditions fail. (DEC-FR-13)
-- Given a lookup that found no `user_id` for a `canon_id`, when `identity_graph` gains one, then the person's next lookup finds the profile. (DEC-NFR-08)
+- Given an event without a `user_id`, whose `canon_id` has a `user_id` in `identity_identifiers`, then the profile is the one whose `cdp_uuid` is that `user_id`. (DEC-FR-13)
+- Given an event without a `user_id`, whose `canon_id` has none in `identity_identifiers`, then the profile is empty and its profile conditions fail. (DEC-FR-13)
+- Given a lookup that found no `user_id` for a `canon_id`, when `identity_identifiers` gains one, then the person's next lookup finds the profile. (DEC-NFR-08)
 - Given a setup node for `view_product`, when a `view_product` event arrives, then the trigger's branch is `next`. (DEC-FR-10)
 - Given a condition split with the behavior condition `purchase` `COUNT >= 2` over 30 days and one earlier purchase, when a second purchase arrives, then one trigger is emitted for the condition split on `yes`. When a `view_page` event arrives after it, no trigger is emitted for the condition split. (DEC-FR-09, DEC-FR-10)
 - Given a campaign set to `paused`, when a matching event arrives, then no trigger is emitted for its nodes. (DEC-FR-08, DEC-FR-12)
@@ -585,7 +585,7 @@ A membership change:
 - Given an active campaign at graph version 7 that starts on entering "Hanoi cart builders", whose setup node requires `city IN [Hanoi]`, when a current-member message for it arrives for a person in Hanoi, then the job emits the setup trigger with entry id `members-7` and the message's `entry_time`. The same message again opens no second entry. For a person in Da Nang, or for a message with graph version 6, no trigger is emitted. (DEC-FR-39)
 - Given a current-member message for a campaign that was paused after publish, then no trigger is emitted. (DEC-FR-39)
 - Given a segment edited from `city IN [Hanoi]` to `city IN [Da Nang]`, when a person in Da Nang has an event, then a `segment_membership` condition on it passes for them. (DEC-FR-30)
-- Given a customer key in `customer_attributes` that no `identity_graph` row holds as a `user_id`, then the job publishes no membership change and emits no trigger for it. (DEC-FR-35)
+- Given a customer key in `customer_attributes` that no `identity_identifiers` row holds as a `user_id`, then the job publishes no membership change and emits no trigger for it. (DEC-FR-35)
 - Given the same person, when a fourth `add_to_cart` arrives, then no second setup trigger is emitted. (DEC-FR-31)
 - Given a stored flag "in" for a person whose 3 `add_to_cart` events left the window without a new event, when a check tests "is in Hanoi cart builders" at the person's next `view_product`, then the condition fails. (DEC-FR-30)
 - Given a match for a paused campaign, then no trigger is emitted. (DEC-FR-33)

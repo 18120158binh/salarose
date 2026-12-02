@@ -109,8 +109,9 @@ public final class UserProfileRepository extends AbstractDatabaseRepository {
 
     /**
      * The {@code cdp_uuid} that a person's profile is looked up by: the
-     * {@code user_id}, else the {@code user_id} that {@code identity_graph} holds
-     * for the {@code canon_id}, else none. A blank id is no id. A failed query
+     * {@code user_id}, else the {@code user_id} that the {@code canon_id}'s set
+     * holds in {@code identity_identifiers}, else none. A blank id is no id. A
+     * failed query
      * throws.
      */
     private Optional<String> lookupId(String userId, String canonId) {
@@ -120,8 +121,11 @@ public final class UserProfileRepository extends AbstractDatabaseRepository {
     }
 
     private String storedUserId(String canonId) {
-        return queryForObject(IdentityGraphTable.userIdOfCanonSql(), statement -> statement.setString(1, canonId),
-            row -> row.getString(IdentityGraphTable.USER_ID)).filter(UserProfileRepository::hasText).orElse(null);
+        return queryForObject(IdentityIdentifiersTable.USER_ID_OF_CANON_SQL,
+            statement -> statement.setString(1, canonId),
+            row -> row.getString(IdentityIdentifiersTable.IDENTIFIER_VALUE))
+            .filter(UserProfileRepository::hasText)
+            .orElse(null);
     }
 
     private static boolean hasText(String id) {
@@ -148,7 +152,8 @@ public final class UserProfileRepository extends AbstractDatabaseRepository {
      * none or nothing is asked for. A source with no row gives no fields. The
      * profile is the one whose
      * {@code cdp_uuid} is the person's {@code user_id}, else the {@code user_id}
-     * that {@code identity_graph} holds for their {@code canon_id}. Without either
+     * that their {@code canon_id}'s set holds in {@code identity_identifiers}.
+     * Without either
      * there is no profile. The other fields are null. Only a found profile, and a
      * found {@code user_id}, is cached, so one created later is found on the next
      * lookup. A failed query completes the future exceptionally and is not cached

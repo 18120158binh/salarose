@@ -27,8 +27,6 @@ import org.junit.jupiter.api.Test;
 class TableColumnsTest {
 
     private static final Path SCHEMA_SQL = Path.of("..", "infra", "db", "schema.sql");
-    private static final Pattern ALIAS = Pattern.compile(" as \"[^\"]+\"");
-    private static final Pattern QUOTED_IDENTIFIER = Pattern.compile("\"([^\"]+)\"");
 
     @Test
     void campaignsSourceReadsOnlyDefinedColumns() throws IOException {
@@ -67,9 +65,11 @@ class TableColumnsTest {
     }
 
     @Test
-    void identityGraphSinkWritesOnlyDefinedColumns() throws IOException {
-        assertDefined(IdentityGraphTable.TABLE_NAME,
-            columns(IdentityGraphTable.TABLE_NAME, IdentityGraphTable.upsertQuery().getSQL()));
+    void identityIdentifiersReadersNameOnlyDefinedColumns() throws IOException {
+        assertDefined(IdentityIdentifiersTable.TABLE_NAME, Set
+            .of(IdentityIdentifiersTable.IDENTIFIER_TYPE, IdentityIdentifiersTable.IDENTIFIER_VALUE,
+                IdentityIdentifiersTable.CANON_ID, IdentityIdentifiersTable.CREATED_AT,
+                IdentityIdentifiersTable.UPDATED_AT));
     }
 
     @Test
@@ -87,20 +87,6 @@ class TableColumnsTest {
         Set<String> missing = new LinkedHashSet<>(columns);
         missing.removeAll(definedColumns(table));
         assertEquals(Set.of(), missing, () -> table + " columns missing from schema.sql");
-    }
-
-    /**
-     * The quoted identifiers of a query on {@code table}, without its aliases and
-     * the table's own name.
-     */
-    private static Set<String> columns(String table, String sql) {
-        Set<String> identifiers = QUOTED_IDENTIFIER
-            .matcher(ALIAS.matcher(sql).replaceAll(""))
-            .results()
-            .map(identifier -> identifier.group(1))
-            .collect(Collectors.toCollection(LinkedHashSet::new));
-        identifiers.remove(table);
-        return identifiers;
     }
 
     private static Set<String> physicalColumns(Schema schema) {

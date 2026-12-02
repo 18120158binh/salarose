@@ -7,7 +7,7 @@ implementation: planned
 area: studio
 tags: [data-import, api, studio, privacy, metrics]
 created: 2026-11-08
-updated: 2026-11-17
+updated: 2026-12-02
 version: 1.3
 known_issues: ../known-issues/features/data-import.md
 ---
@@ -58,7 +58,7 @@ Out of scope:
 | Run | One delivered file. Row in `import_runs`. The [import applier](../architecture/components/import-applier.md#run-states) defines its states. |
 | Imported metric | A function over one event dataset's records, such as `SUM` of `total` over 90 days. Row in `import_metric_definitions`. |
 | Imported field | A value a condition can name as `<source>.<name>`, such as `orders.spend_90d` or `customers.loyalty_tier`. |
-| Match rate | The share of a run's distinct customer keys that `identity_graph` holds as a `user_id`. |
+| Match rate | The share of a run's distinct customer keys that `identity_identifiers` holds as a `user_id`. |
 | PII column | A column that holds personal data. Email and phone columns always are. An admin can flag any other column. |
 | Reveal | An admin's request for one clear PII value of one customer. The server writes a `pii_access_log` row, then returns the value. |
 | Tombstone key | A deployment secret, created once and never rotated, that keys the tombstone hash. |
@@ -236,7 +236,7 @@ The import touches identity in three phases. Each waits for its identity contrac
 | Phase | Waits for | The import does |
 |---|---|---|
 | 1 | Nothing | Stores normalized emails and phones in `import_identifiers` and the profile's `customer_attributes` row. No identity write. |
-| 2 | #231 typed identifiers, #232 identity graph | Publishes identifier observations to the graph's owner, keyed by the customer key. Never writes `identity_graph` itself. |
+| 2 | #231 typed identifiers, #232 identity graph | Publishes identifier observations to the graph's owner, keyed by the customer key. Never writes the identity graph tables itself. |
 | 3 | #228, #230, #233 | Observations may cause merges, under the safety rules below. |
 
 Phase 1 is in this contract. Phases 2 and 3 get their requirements when their identity contracts are accepted. The safety rules they must keep, decided by the design:
@@ -381,9 +381,9 @@ Customer lookup shows imported attributes by source, masked, with **Reveal** for
 - Given an admin who downloads the rejects of run `run-8f2c`, then `pii_access_log` gains a `rejects_download` row with `run_id` `run-8f2c` and no customer key. (DIM-FR-22)
 - Given an admin who deletes `0912345678`, then `person_tombstones` and the `deletion_request` row hold its HMAC-SHA-256 under the tombstone key and not the key, and the page shows `requested`, then `done`. (DIM-FR-23)
 - Given two earlier `reveal` rows for `0912345678`, when its tombstone reaches `done`, then both rows hold the tombstone in `customer_key_hash` and null in `customer_key`. (DIM-FR-28)
-- Given a run whose 3% of customer keys are in `identity_graph`, then the run report and the datasets list show 3%. (DIM-FR-24)
+- Given a run whose 3% of customer keys are held as a `user_id` in `identity_identifiers`, then the run report and the datasets list show 3%. (DIM-FR-24)
 - Given an applied run, then no trigger reaches `journey-engine-matched-events` because of it. (DIM-FR-26)
-- Given a phase 1 run with emails, then `identity_graph` is unchanged. (DIM-FR-27)
+- Given a phase 1 run with emails, then the identity graph tables are unchanged. (DIM-FR-27)
 - Given an `incoming/` object 31 days old, then it is gone. (DIM-NFR-01)
 - Given a `pii_access_log` row 366 days old, when the applier has started on each of the last two days, then the row is gone. Given a row 364 days old, then it stays. (DIM-NFR-02)
 - Given a call to `POST /v1/imports`, then the response holds a presigned URL for one object and no AWS credential, and no import route accepts a credential in its body. (DIM-NFR-03)

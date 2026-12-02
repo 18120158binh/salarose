@@ -30,7 +30,7 @@ type Rows = Record<string, unknown>[];
 const HOUR = 3_600_000;
 const NOW = Date.now();
 
-const PERSON = { devices: 3, first_seen: NOW - 30 * 24 * HOUR, last_seen: NOW - HOUR, newest_user_id: "usr_2", has_entries: true, has_metrics: true };
+const PERSON = { devices: 3, first_seen: NOW - 30 * 24 * HOUR, last_seen: NOW - HOUR, newest_user_id: "usr_2", has_identifiers: true, has_entries: true, has_metrics: true };
 
 // Answers each statement by the table it reads. `mockAnswers` overrides one answer for a test.
 const mockAnswers: { current: Partial<Record<string, Rows | Error>> } = { current: {} };
@@ -42,7 +42,7 @@ function mockAnswer(query: SqlQuery): Rows {
     ? "search"
     : query.text.includes("has_entries")
       ? "person"
-      : query.text.includes("FROM identity_graph WHERE canon_id = $1\nORDER BY")
+      : query.text.includes("FROM identity_identifiers d WHERE d.canon_id = $1")
         ? "identities"
         : query.text.includes("entries AS (")
           ? "entries"
@@ -258,7 +258,7 @@ describe("/v2/customers/[canonId] (CUS-FR-04 to CUS-FR-10)", () => {
   });
 
   it("says no customer has the id when it appears nowhere, and loads no region", async () => {
-    mockAnswers.current = { person: [{ ...PERSON, devices: 0, newest_user_id: null, has_entries: false, has_metrics: false }] };
+    mockAnswers.current = { person: [{ ...PERSON, devices: 0, newest_user_id: null, has_identifiers: false, has_entries: false, has_metrics: false }] };
     const { html: markup } = await renderProfile("nobody");
     expect(text(markup)).toContain("No customer has this id.");
     expect(markup).toContain('placeholder="Search by id, email, phone or name"');

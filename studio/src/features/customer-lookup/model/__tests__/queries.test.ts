@@ -19,20 +19,23 @@ import { searchText, type SearchText } from '../search'
 
 const DAY = 86_400_000
 
-type IdentityFixture = { device: string; user: string | null; canon: string; created?: string; updated?: string }
+type IdentifierFixture = { canon: string; type: 'user_id' | 'domain_userid'; value: string; created?: string; updated?: string }
 
 function literal(value: string | null): string {
   return value === null ? 'NULL' : `'${value.replaceAll("'", "''")}'`
 }
 
-function identitySql(rows: readonly IdentityFixture[]): string {
-  return rows
-    .map(
-      (row) =>
-        `INSERT INTO identity_graph (domain_userid, user_id, canon_id, created_at, updated_at) VALUES (${literal(row.device)}, ${literal(row.user)}, ${literal(row.canon)}, ${literal(row.created ?? '2026-10-01T00:00:00Z')}, ${literal(row.updated ?? '2026-10-01T00:00:00Z')});`,
-    )
-    .join('\n')
+function identitySql(rows: readonly IdentifierFixture[]): string {
+  const sets = [...new Set(rows.map((row) => row.canon))].map((canon) => `INSERT INTO identity_sets (canon_id) VALUES (${literal(canon)});`)
+  const identifiers = rows.map(
+    (row) =>
+      `INSERT INTO identity_identifiers (identifier_type, identifier_value, canon_id, created_at, updated_at) VALUES (${literal(row.type)}, ${literal(row.value)}, ${literal(row.canon)}, ${literal(row.created ?? '2026-10-01T00:00:00Z')}, ${literal(row.updated ?? '2026-10-01T00:00:00Z')});`,
+  )
+  return [...sets, ...identifiers].join('\n')
 }
+
+const device = (canon: string, value: string, times: { created?: string; updated?: string } = {}): IdentifierFixture => ({ canon, type: 'domain_userid', value, ...times })
+const user = (canon: string, value: string, times: { created?: string; updated?: string } = {}): IdentifierFixture => ({ canon, type: 'user_id', value, ...times })
 
 function metricSql(canon: string, id: string, fn: string, buckets: unknown, opts: { field?: string; mode?: string; clock?: number } = {}): string {
   return `INSERT INTO user_metric_definitions (id, name, display_name, event_name, agg_operator, agg_field, processing_mode, retention_ms)
@@ -40,10 +43,7 @@ VALUES (${literal(id)}, ${literal(id)}, ${literal(id)}, 'add_to_cart', ${literal
 INSERT INTO user_metrics (canon_id, metric_id, series_clock, buckets) VALUES (${literal(canon)}, ${literal(id)}, ${opts.clock ?? 1_000_000}, ${literal(JSON.stringify(buckets))}::jsonb);`
 }
 
-const P1_IDENTITIES = identitySql([
-  { device: 'a1', user: 'usr_1001', canon: 'P1' },
-  { device: 'b2', user: null, canon: 'P1' },
-])
+const P1_IDENTITIES = identitySql([user('P1', 'usr_1001'), device('P1', 'a1'), device('P1', 'b2')])
 
 function typed(text: string): SearchText {
   return searchText(text) ?? { exact: text, userIds: [text] }
@@ -65,9 +65,12 @@ describe('search (CUS-FR-01, CUS-FR-02)', () => {
 
   it('finds a user id saved as a lower-case email or a phone from the way a marketer types it (CUS-FR-11)', () => {
     const setup = identitySql([
-      { device: 'e1', user: 'lan@example.com', canon: 'PE' },
-      { device: 'p1', user: '+84912345678', canon: 'PP' },
-      { device: 'p2', user: '0987654321', canon: 'PQ' },
+      device('PE', 'e1'),
+      user('PE', 'lan@example.com'),
+      device('PP', 'p1'),
+      user('PP', '+84912345678'),
+      device('PQ', 'p2'),
+      user('PQ', '0987654321'),
     ])
     const [byEmail, byLocalPhone, byIntlPhone, byDeviceCase] = runPostgres(setup, [
       searchQuery(typed(' Lan@Example.com ')),
@@ -81,23 +84,32 @@ describe('search (CUS-FR-01, CUS-FR-02)', () => {
     expect(parseSearchRows(byDeviceCase)).toEqual([])
   })
 
-  it('lists both people when one user id was seen with devices of two people, newest last seen first', () => {
+  it('lists both people when the text is one person\'s device id and another\'s user id, newest last seen first', () => {
     const setup = identitySql([
-      { device: 'd1', user: 'usr_7', canon: 'P7a', updated: '2026-10-02T00:00:00Z' },
-      { device: 'd2', user: 'usr_7', canon: 'P7b', updated: '2026-10-05T00:00:00Z' },
+      device('P7a', 'x7', { updated: '2026-10-02T00:00:00Z' }),
+      user('P7b', 'x7', { updated: '2026-10-05T00:00:00Z' }),
+      device('P7b', 'd2'),
     ])
-    const [rows] = runPostgres(setup, [searchQuery(typed('usr_7'))])
+    const [rows] = runPostgres(setup, [searchQuery(typed('x7'))])
     expect(parseSearchRows(rows)).toEqual([
-      { canonId: 'P7b', newestUserId: 'usr_7', devices: 1, firstSeen: Date.parse('2026-10-01T00:00:00Z'), lastSeen: Date.parse('2026-10-05T00:00:00Z') },
-      { canonId: 'P7a', newestUserId: 'usr_7', devices: 1, firstSeen: Date.parse('2026-10-01T00:00:00Z'), lastSeen: Date.parse('2026-10-02T00:00:00Z') },
+      { canonId: 'P7b', newestUserId: 'x7', devices: 1, firstSeen: Date.parse('2026-10-01T00:00:00Z'), lastSeen: Date.parse('2026-10-05T00:00:00Z') },
+      { canonId: 'P7a', newestUserId: null, devices: 1, firstSeen: Date.parse('2026-10-01T00:00:00Z'), lastSeen: Date.parse('2026-10-02T00:00:00Z') },
     ])
+  })
+
+  it('does not take a device id for a user id, or a user id for a device id', () => {
+    const setup = identitySql([device('PD', 'shared-text'), user('PU', 'usr_only')])
+    const [byUserIdAsDevice] = runPostgres(setup, [searchQuery({ exact: 'usr_only', userIds: [] })])
+    expect(parseSearchRows(byUserIdAsDevice)).toEqual([])
+    const [byDeviceAsUserId] = runPostgres(setup, [searchQuery({ exact: '', userIds: ['shared-text'] })])
+    expect(parseSearchRows(byDeviceAsUserId)).toEqual([])
   })
 
   it('finds a person id that only has transitions or metrics, and never the empty person id', () => {
     const setup = [
       journeySql('cmp_1', [{ id: 's', type: 'setup' }], [{ canon: 'P9', entry: 'first', node: 's', branch: 'next', at: 1, type: 'setup' }]),
       metricSql('P8', 'm_1', 'COUNT', []),
-      identitySql([{ device: 'x', user: '', canon: '' }]),
+      `INSERT INTO user_metrics (canon_id, metric_id, series_clock, buckets) VALUES ('', 'm_1', 1, '[]'::jsonb);`,
     ].join('\n')
     expect(search(setup, 'P9')).toEqual(['P9'])
     expect(search(setup, 'P8')).toEqual(['P8'])
@@ -106,11 +118,12 @@ describe('search (CUS-FR-01, CUS-FR-02)', () => {
 })
 
 describe('person (CUS-FR-04)', () => {
-  it('takes the title from the user id updated last, and counts devices, first seen, and last seen', () => {
+  it('takes the title from the set\'s user id, counts devices, and takes first and last seen from every identifier', () => {
     const setup = identitySql([
-      { device: 'd2', user: 'usr_1', canon: 'P', created: '2026-10-01T00:00:00Z', updated: '2026-11-07T00:00:00Z' },
-      { device: 'd1', user: 'usr_2', canon: 'P', created: '2026-10-03T00:00:00Z', updated: '2026-11-08T00:00:00Z' },
-      { device: 'd3', user: null, canon: 'P', created: '2026-09-30T00:00:00Z', updated: '2026-11-09T00:00:00Z' },
+      user('P', 'usr_2', { created: '2026-10-03T00:00:00Z', updated: '2026-11-08T00:00:00Z' }),
+      device('P', 'd1', { created: '2026-10-03T00:00:00Z', updated: '2026-11-08T00:00:00Z' }),
+      device('P', 'd2', { created: '2026-10-01T00:00:00Z', updated: '2026-11-07T00:00:00Z' }),
+      device('P', 'd3', { created: '2026-09-30T00:00:00Z', updated: '2026-11-09T00:00:00Z' }),
     ])
     const [rows] = runPostgres(setup, [personQuery('P')])
     expect(parsePerson(rows, 'P')).toEqual({
@@ -122,6 +135,11 @@ describe('person (CUS-FR-04)', () => {
     })
   })
 
+  it('opens a person who holds a user id and no device', () => {
+    const [rows] = runPostgres(identitySql([user('P', 'usr_server')]), [personQuery('P')])
+    expect(parsePerson(rows, 'P')).toMatchObject({ canonId: 'P', newestUserId: 'usr_server', devices: 0 })
+  })
+
   it('opens a person with only metrics, with no user id and no devices, and finds nobody for an unknown id', () => {
     const [known, unknown] = runPostgres(metricSql('P', 'm_1', 'COUNT', []), [personQuery('P'), personQuery('nobody')])
     expect(parsePerson(known, 'P')).toEqual({ canonId: 'P', newestUserId: null, devices: 0, firstSeen: null, lastSeen: null })
@@ -131,18 +149,23 @@ describe('person (CUS-FR-04)', () => {
 
 describe('identities (CUS-FR-05)', () => {
   it('shows the 50 newest of 60 identities and counts 10 more', () => {
-    const rows = Array.from({ length: 60 }, (_, i) => ({
-      device: `d${String(i).padStart(2, '0')}`,
-      user: null,
-      canon: 'P',
-      updated: new Date(Date.parse('2026-10-01T00:00:00Z') + i * DAY).toISOString(),
-    }))
+    const rows = Array.from({ length: 60 }, (_, i) =>
+      device('P', `d${String(i).padStart(2, '0')}`, { updated: new Date(Date.parse('2026-10-01T00:00:00Z') + i * DAY).toISOString() }),
+    )
     const [result] = runPostgres(identitySql(rows), [identitiesQuery('P')])
     const shown = parseIdentities(result)
     expect(shown.rows).toHaveLength(50)
     expect(shown.rows[0].deviceId).toBe('d59')
     expect(shown.rows[49].deviceId).toBe('d10')
     expect(shown.more).toBe(10)
+  })
+
+  it('lists only devices, each with the user id of the set', () => {
+    const [result] = runPostgres(identitySql([user('P', 'usr_1'), device('P', 'd1')]), [identitiesQuery('P')])
+    expect(parseIdentities(result)).toEqual({
+      rows: [{ deviceId: 'd1', userId: 'usr_1', firstSeen: Date.parse('2026-10-01T00:00:00Z'), lastSeen: Date.parse('2026-10-01T00:00:00Z') }],
+      more: 0,
+    })
   })
 })
 

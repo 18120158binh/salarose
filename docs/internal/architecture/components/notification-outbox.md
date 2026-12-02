@@ -7,7 +7,7 @@ implementation: partial
 area: event-processor
 tags: [notifications, outbox, cdc, kafka]
 created: 2026-10-14
-updated: 2026-11-17
+updated: 2026-12-02
 version: 1.5
 known_issues: ../../known-issues/components/notification-outbox.md
 ---
@@ -91,7 +91,7 @@ Example. `n5_sms` completes for `canon_id` `7e9d...` in `CAMP-0001`. The outbox 
 |---|---|
 | OUT-FR-01 | The outbox must publish one request for each new transition whose node type is `engagement` and whose action is present. |
 | OUT-FR-02 | The request must carry the channel and the content from the node's action: title, body, subject, URL, template id, and payload, as the channel uses them. For a `webhook` channel, the content must also carry the node's HTTP method: `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`, in uppercase. A webhook node without a method publishes `POST`. A webhook node with any other method has an action that does not parse. |
-| OUT-FR-03 | The request must carry the person's profile, matched on `cdp_uuid` by the `user_id`, else by the `user_id` of the newest `identity_graph` row of the person's `canon_id` that has one, else no profile. A blank `user_id` is none. No profile is an empty profile. The customer decision job looks profiles up by the same rule. |
+| OUT-FR-03 | The request must carry the person's profile, matched on `cdp_uuid` by the `user_id`, else by the `user_id` that `identity_identifiers` holds for the person's `canon_id`, else no profile. A blank `user_id` is none. No profile is an empty profile. The customer decision job looks profiles up by the same rule. |
 | OUT-FR-04 | The request must carry the transition's context, so that a sender can render template variables without a lookup. |
 | OUT-FR-05 | `execution_id` must be the same for every publish of the same transition, so that a sender can deduplicate. It is derived from the transition's campaign, node, and `canon_id`, never from a random value or the publish time. |
 | OUT-FR-06 | `generated_at` must be the transition's event time, in ISO 8601 UTC. |
@@ -116,7 +116,7 @@ Example. `n5_sms` completes for `canon_id` `7e9d...` in `CAMP-0001`. The outbox 
 |---|---|---|
 | In | CDC `user_campaign_state_transitions` | New transition rows, through publication `outbox_transitions_pub`, the outbox's own (OUT-FR-09). Covers every hot partition. |
 | In | `customer_profiles` | Profile, by `cdp_uuid`. Owned by another system. |
-| In | `identity_graph` | The `user_id` of the person's `canon_id`, for a transition without one |
+| In | `identity_identifiers` | The `user_id` of the person's `canon_id`, for a transition without one |
 | Out | Kafka `journey-engine-outbound-noti` | Notification request, no key |
 
 The channels are `push`, `web_push`, `sms`, `email`, `facebook`, `whatsapp`, and `webhook`. Studio offers no Zalo for now, as the owner decided on 2026-11-08. An action saved earlier with `zalo` still produces a request with `channel` `zalo`. The [journey builder](../../features/journey-builder.md#node-types) defines the content fields of each.
@@ -162,8 +162,8 @@ The request's `context` is the transition's context, as a JSON object.
 - Given a webhook action with method `FETCH`, then nothing is published. (OUT-FR-02)
 - Given an SMS action saved by an older build with a `phone`, then the request's content has no `phone`, and its `profile` holds the person's phone. (OUT-FR-02, OUT-FR-03)
 - Given a transition with a `user_id`, then the profile is the one whose `cdp_uuid` is that `user_id`. (OUT-FR-03)
-- Given a transition without a `user_id`, whose `canon_id` has a `user_id` in `identity_graph`, then the profile is the one whose `cdp_uuid` is that `user_id`. (OUT-FR-03)
-- Given a transition without a `user_id`, whose `canon_id` has none in `identity_graph`, then the request carries an empty profile. (OUT-FR-03)
+- Given a transition without a `user_id`, whose `canon_id` has a `user_id` in `identity_identifiers`, then the profile is the one whose `cdp_uuid` is that `user_id`. (OUT-FR-03)
+- Given a transition without a `user_id`, whose `canon_id` has none in `identity_identifiers`, then the request carries an empty profile. (OUT-FR-03)
 - Given a profile without an email, then the request's `profile` has no `email` key. (OUT-FR-07)
 - Given the same transition read twice, then both requests have the same `execution_id`. (OUT-FR-05)
 - Given the job starts without its saved log position, then a request is published again for every past engagement transition, each with the `execution_id` it had before. (OUT-NFR-01)

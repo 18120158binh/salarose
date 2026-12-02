@@ -4,24 +4,17 @@ import java.time.Duration;
 
 import javax.sql.DataSource;
 
-import org.apache.flink.api.common.typeinfo.Types;
-import org.apache.flink.connector.jdbc.JdbcExecutionOptions;
-import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.util.TimeUtils;
 
 import com.cdp.platform.shared.config.DatabaseConfig;
 import com.cdp.platform.shared.config.EnvironmentSettings;
-import com.cdp.platform.shared.db.sinks.BatchingJdbcSink;
-import com.cdp.platform.shared.db.sinks.JdbcSinkOptions;
-import com.cdp.platform.shared.models.db.IdentityGraphRow;
 import com.cdp.platform.shared.utils.JdbcUtil;
 
 import com.zaxxer.hikari.HikariDataSource;
-import org.jooq.conf.ParamType;
 
 /**
  * The event parse job's pool on the primary, which the identity graph's
- * transactions use, and the sink of {@code identity_graph} rows.
+ * transactions use.
  */
 public final class IdentityGraphRepository extends AbstractDatabaseRepository {
 
@@ -76,32 +69,5 @@ public final class IdentityGraphRepository extends AbstractDatabaseRepository {
     /** The pool the identity graph's transactions run on. */
     public DataSource dataSource() {
         return dataSource;
-    }
-
-    /**
-     * Upserts one row per device. The stream is keyed by {@code domain_userid}, so
-     * one subtask writes each row. A batch holds one row per device, because
-     * Postgres rejects a multi-row upsert that touches one row twice.
-     */
-    public static void attach(DataStream<IdentityGraphRow> mappings, DatabaseConfig database,
-        JdbcExecutionOptions batches) {
-        mappings
-            .keyBy(IdentityGraphRow::domainUserid, Types.STRING)
-            .sinkTo(new BatchingJdbcSink<>(IdentityGraphTable.upsertQuery().getSQL(ParamType.INDEXED),
-                IdentityGraphTable::bind, batches, JdbcSinkOptions.connection(database),
-                mapping -> "domainUserid=" + mapping.domainUserid(), IdentityGraphRow::domainUserid,
-                IdentityGraphRepository::mergeInOrder))
-            .name("Postgres Identity Graph Sink")
-            .uid("postgres-identity-graph-sink");
-    }
-
-    /**
-     * The row whose upsert has the same result as upserting {@code earlier} and
-     * then {@code later}: the later {@code canon_id}, and the latest non-null
-     * {@code user_id}.
-     */
-    static IdentityGraphRow mergeInOrder(IdentityGraphRow earlier, IdentityGraphRow later) {
-        if (later.userId() != null) return later;
-        return new IdentityGraphRow(later.domainUserid(), earlier.userId(), later.canonId());
     }
 }

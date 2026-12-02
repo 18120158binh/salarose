@@ -47,7 +47,7 @@ class JdbcPassStoreTest {
         db = StoreTestDatabase.main();
         StoreTestDatabase
             .truncate(db, "segment_import_members", "segment_membership_passes", "customer_attributes",
-                "import_metric_passes", "identity_graph", "segments");
+                "import_metric_passes", "identity_sets", "identity_identifiers", "segments");
         // Another system owns customer_profiles, so the migrations do not create it.
         update("CREATE TABLE IF NOT EXISTS customer_profiles (fid bigint, cardcode text, customer_id text, phone text,"
             + " email text, name text, first_name text, pronoun text, gender text, age double precision, city text,"
@@ -117,7 +117,9 @@ class JdbcPassStoreTest {
     void deleteStaleRemovesRowsOfDeletedSegmentsTrackedKeysAndGoneKeysOnly() throws Exception {
         attributes("kept");
         attributes("tracked");
-        update("INSERT INTO identity_graph (domain_userid, user_id, canon_id) VALUES ('d1', 'tracked', 'c1')");
+        update("INSERT INTO identity_sets (canon_id) VALUES ('c1')");
+        update("INSERT INTO identity_identifiers (identifier_type, identifier_value, canon_id) VALUES "
+            + "('user_id', 'tracked', 'c1'), ('domain_userid', 'device-only', 'c1')");
         store
             .apply(List
                 .of(new Member(LIVE, "kept"), new Member(GONE, "kept"), new Member(LIVE, "tracked"),
@@ -204,11 +206,15 @@ class JdbcPassStoreTest {
         attributes("a");
         attributes("b");
         attributes("c");
+        attributes("device-only");
         attributes("tracked");
-        update("INSERT INTO identity_graph (domain_userid, user_id, canon_id) VALUES ('d1', 'tracked', 'c1')");
+        update("INSERT INTO identity_sets (canon_id) VALUES ('c1')");
+        update("INSERT INTO identity_identifiers (identifier_type, identifier_value, canon_id) VALUES "
+            + "('user_id', 'tracked', 'c1'), ('domain_userid', 'device-only', 'c1')");
 
         assertEquals(List.of("a", "b"), store.importedOnlyKeys("", 2));
-        assertEquals(List.of("c"), store.importedOnlyKeys("b", 2));
+        // A key held only as a device id is not a tracked person's user_id.
+        assertEquals(List.of("c", "device-only"), store.importedOnlyKeys("b", 2));
     }
 
     @Test
