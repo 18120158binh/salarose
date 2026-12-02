@@ -1286,7 +1286,7 @@ Deploy in this order:
 
 Before turning a gate on, check how much traffic would fail. Sample the event's recent payloads on `snowplow-parsed` and compare them with its attributes, or turn the gate on and watch the `droppedEvents` counter with `reason` `schema_invalid` and the WARN lines from `DroppedEvents`, which name the first failing attribute and its type. Turning the gate off again takes effect within seconds. Since the [dead-letter topic](#event-parser-dead-letters-and-typed-events), each dropped event is also kept there with the parsed event.
 
-To roll back, take a savepoint of this version and restore the previous job from it with `allowNonRestoredState`, which drops the catalog sources and the gate's broadcast state. Then drop the two slots, which no job reads any more and which hold WAL ([PLT-KI-13](../known-issues/platform.md#plt-ki-13-a-quiet-captured-table-keeps-its-slot-from-releasing-wal)):
+To roll back, take a savepoint of this version and restore the previous job from it with `allowNonRestoredState`, which drops the catalog sources and the gate's broadcast state. Then drop the two slots, which no job reads any more and which hold WAL:
 
 ```sql
 SELECT pg_drop_replication_slot('flink_event_parse_catalog_events_slot');
