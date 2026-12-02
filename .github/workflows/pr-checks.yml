@@ -25,6 +25,7 @@ jobs:
       event-processor: ${{ steps.filter.outputs.event-processor }}
       studio: ${{ steps.filter.outputs.studio }}
       pull-request-tool: ${{ steps.filter.outputs.pull-request-tool }}
+      deploy-tool: ${{ steps.filter.outputs.deploy-tool }}
       simulator: ${{ steps.filter.outputs.simulator }}
       db-migrations: ${{ steps.filter.outputs.db-migrations }}
     steps:
@@ -55,6 +56,9 @@ jobs:
               - '.github/workflows/pr-checks.yml'
             pull-request-tool:
               - '.agents/skills/pull-request/**'
+              - '.github/workflows/pr-checks.yml'
+            deploy-tool:
+              - '.agents/skills/deploy/scripts/**'
               - '.github/workflows/pr-checks.yml'
             simulator:
               - 'simulator/**'
@@ -186,6 +190,18 @@ jobs:
         with:
           python-version: '3.12'
       - run: python .agents/skills/pull-request/scripts/test_pr.py -v
+
+  # The deploy skill's checkpoint age check (REC-FR-12), against recorded Flink REST responses.
+  deploy-tool:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.deploy-tool == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python .agents/skills/deploy/scripts/test_checkpoint_age.py -v
 
   # Runs the simulator's tests inside the image its Dockerfile builds, so they see the packages the image ships.
   simulator:

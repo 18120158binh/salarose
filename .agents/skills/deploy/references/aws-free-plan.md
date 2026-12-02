@@ -63,7 +63,7 @@ aws cognito-idp admin-add-user-to-group --user-pool-id <pool id> --username <ema
 
 ## Upgrade
 
-Push the change to `deploy/aws-free-plan`. CI builds the images whose inputs changed and commits their new `newTag` to the overlay, and Argo CD syncs it. A studio-only change leaves the Flink jobs running. The Flink operator stops each job with a savepoint and starts the new image from it (`upgradeMode: savepoint`). Check each job's `status.jobStatus.savepointInfo` before you report the upgrade done.
+Run the checkpoint age check in [the main skill](../SKILL.md#4-build-publish-and-roll-out) first, because the push starts the rollout. Push the change to `deploy/aws-free-plan`. CI builds the images whose inputs changed and commits their new `newTag` to the overlay, and Argo CD syncs it. A studio-only change leaves the Flink jobs running. The Flink operator stops each job with a savepoint and starts the new image from it (`upgradeMode: savepoint`). Check each job's `status.jobStatus.savepointInfo` before you report the upgrade done.
 
 ## Look inside
 
