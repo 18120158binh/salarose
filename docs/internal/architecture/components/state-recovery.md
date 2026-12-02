@@ -7,7 +7,7 @@ implementation: partial
 area: event-processor
 tags: [flink, state, checkpoints, savepoints, recovery, lakehouse]
 created: 2026-11-17
-updated: 2026-11-18
+updated: 2026-12-02
 version: 0.3
 known_issues: ../../known-issues/components/state-recovery.md
 ---
@@ -100,14 +100,14 @@ Steps:
 | REC-FR-01 | Every job with state must write its checkpoints to object storage, and must retain them when the job is cancelled. |
 | REC-FR-02 | Every job with state must take a savepoint at least once a day, on a schedule. |
 | REC-FR-03 | Every deploy of a job with state must take a savepoint before it stops the running job. When that savepoint fails, the deploy may roll from the job's last completed checkpoint if that checkpoint is younger than 1 hour, and must be refused if it is older. A refused deploy keeps the running job running, and alerts an operator. The owner decided this on 2026-11-17 (#133), and the lead set the reading on 2026-11-18, in the review of PR #173. |
-| REC-FR-04 | Savepoints must be kept for 7 days in storage that keeps earlier versions of every object, so that a deleted or overwritten savepoint can be restored. The owner decided the 7 days on 2026-11-17 (#113). |
+| REC-FR-04 | Savepoints must be written to a bucket of their own that keeps earlier versions of every object, so that a deleted or overwritten savepoint can be restored. The bucket expires an earlier version 7 days after it stops being current, and never expires a current savepoint. The owner decided the 7 days on 2026-11-17 (#113), and the bucket and its expiry on 2026-12-02 (#108). |
 | REC-FR-05 | Every operator of every job with state must have a fixed operator id that does not change when the job graph changes. |
 | REC-FR-06 | CI must run a real restore test for every job with state on every change to the Flink jobs' code: the new build must restore a savepoint that the running build wrote, run, and complete a checkpoint. The owner decided the trigger on 2026-11-17 (#123). |
 | REC-FR-07 | A job that has no metric state for a key must read the projection and merge its own state over it, as [decision 0005](../decisions/0005-keep-live-state-in-flink.md) says. |
 | REC-FR-08 | When its inputs are complete, a rebuild must produce, for every key, the state that the streaming jobs would hold after reading the same records within the rebuild window. |
 | REC-FR-09 | A rebuild must write nothing to Postgres, Kafka, or a sender, and must end with a savepoint of each job. |
 | REC-FR-10 | When two layers disagree, the one earlier in the trust order must win: raw events, then Flink state, then the projection. |
-| REC-FR-11 | The versioned storage of savepoints must not keep earlier versions of imported files longer than DIM-NFR-08 allows. |
+| REC-FR-11 | The savepoint bucket must hold savepoints only. The bucket of the import drop zone keeps no object versions, so imported files keep none of their earlier versions (DIM-NFR-08). The owner decided this on 2026-12-02 (#108). |
 | REC-FR-12 | A deploy of a job with state must refuse to roll when the job's last completed checkpoint is older than 1 hour. The running job must keep running, and an operator must be alerted. The owner decided this on 2026-11-17 (#133), confirmed the alert on 2026-11-18, and set the 1 hour during the review of PR #173. |
 | REC-FR-13 | A rebuild must record its cut and start each streaming job at it: after the newest ingestion record it read, and at the matching position of each internal topic. No record before the cut may be read twice by the streaming jobs, and none after it skipped. The owner decided this on 2026-11-17 (#120). |
 | REC-FR-14 | A rebuild must apply every watch timeout at its deadline in event time, once per watch: the state machine reads the recorded timeouts and no rebuilt timer emits another. The outbox must send nothing during a rebuild. The owner decided this on 2026-11-17 (#132). How the outbox and its timer flow get their state after a rebuild is an [open question](#open-questions). |
@@ -131,7 +131,7 @@ Steps:
 | Direction | Interface | Contract |
 |---|---|---|
 | Write and read | Object storage, checkpoints | Per job, retained on cancel |
-| Write and read | Object storage, savepoints | Per job, versioned, kept 7 days |
+| Write and read | Object storage, savepoints | Per job, in the versioned savepoint bucket. Earlier versions kept 7 days |
 | Read | `user_metrics` | The projection, on a state miss. See [the data model](../data-model.md). |
 | Read | Lakehouse `raw_events`, `internal_events`, and `change_history` | For a rebuild. See [the lakehouse sink](lakehouse.md#interfaces). |
 | Read | `person_tombstones` | `customer_key_hash`, matched against the hash of each record's `user_id` under the tombstone key (REC-FR-16). See [data import](../../features/data-import.md#privacy). |
