@@ -1,8 +1,8 @@
 ---
 title: Schema migrations known issues
 contract: ../../architecture/components/schema-migrations.md
-updated: 2026-11-08
-verified_at: fce20b25
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Schema migrations known issues

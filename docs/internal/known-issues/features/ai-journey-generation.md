@@ -1,8 +1,8 @@
 ---
 title: AI journey generation known issues
 contract: ../../features/ai-journey-generation.md
-updated: 2026-10-18
-verified_at: 16f40e32
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # AI journey generation known issues

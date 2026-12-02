@@ -1,8 +1,8 @@
 ---
 title: Event catalog known issues
 contract: ../../features/event-catalog.md
-updated: 2026-11-08
-verified_at: 566b719e
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Event catalog known issues
@@ -11,23 +11,23 @@ Paths are relative to `studio/` unless they start with `infra/`.
 
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
-| CAT-KI-01 | Blocking | Deleting an event deletes its metric definitions | CAT-FR-08 |
+| CAT-KI-01 | Risk | The schema still cascades an event delete to its metric definitions | CAT-FR-08 |
 | CAT-KI-02 | Departure | Field changes are not classified, and only a rename or a delete checks uses | CAT-FR-11, CAT-FR-14, CAT-FR-19 |
 | CAT-KI-04 | Blocking | Catalog rows and senders use bare event names with no vendor prefix | CAT-FR-02, CAT-FR-21, DIA-FR-10 |
 
-## CAT-KI-01. Deleting an event deletes its metric definitions
+## CAT-KI-01. The schema still cascades an event delete to its metric definitions
 
-- **Symptom.** An admin who deletes an event loses every metric definition of it, and their `user_metrics` rows. The owner decided on 2026-11-08 that metric definitions are never deleted, so the delete must be refused.
-- **Cause.** `user_metric_definitions.user_event_id` references `user_events(id)` with `ON DELETE CASCADE` in `infra/db/schema.sql`. `deleteEventAction` in `src/features/event-management/model/actions.ts` deletes the event with no check of uses.
-- **Evidence.** Read from the code and the schema at `566b719e`.
-- **Fix.** Refuse the delete in one transaction while a metric definition or a published campaign uses the event, and change the reference to `ON DELETE RESTRICT` through a migration.
-- **Related.** The same defect breaks CMP-FR-21. See [CMP-KI-03](campaign-management.md#cmp-ki-03-deleting-a-catalog-event-deletes-its-metric-definitions). Fixing one fixes both.
+- **Symptom.** Studio refuses to delete an event while a metric definition, a campaign, or a segment uses it. A delete that bypasses studio, such as SQL run by hand, still removes every metric definition of the event, and their `user_metrics` rows.
+- **Cause.** `deleteUserEvent` in `shared/lib/db.ts` (line 1603) locks the metric definitions and refuses the delete in one transaction while any use exists. `user_metric_definitions.user_event_id` still references `user_events(id)` with `ON DELETE CASCADE` in `infra/db/schema.sql` (line 266), and no migration changes it.
+- **Evidence.** Read from the code and the schema at `94bb994`.
+- **Fix.** Change the reference to `ON DELETE RESTRICT` through a migration.
+- **Related.** The same defect breaks CMP-FR-21. See [CMP-KI-03](campaign-management.md#cmp-ki-03-the-schema-still-cascades-an-event-delete-to-its-metric-definitions). Fixing one fixes both.
 
 ## CAT-KI-02. Field changes are not classified, and only a rename or a delete checks uses
 
 - **Symptom.** The edit form shows no Safe, Asks first, or Breaking kind. A type change, or adding a field inside a field that is not a group, saves at once even while the field is in use. Making a field required applies at once with no confirmation.
-- **Cause.** `updateAttributeAction` in `src/features/event-management/model/actions.ts` checks uses only when the path changes. `setAttributeRequiredAction` writes the flag directly.
-- **Evidence.** Read from the code at `566b719e`.
+- **Cause.** `updateUserEventField` in `shared/lib/db.ts`, which `updateAttributeAction` in `src/features/event-management/model/actions.ts` calls, refuses a retype or a rename of a used field (lines 1158 to 1166), but classifies no change and asks no confirmation. `setUserEventFieldRequired` (line 1657) writes the flag directly.
+- **Evidence.** Read from the code at `94bb994`.
 - **Fix.** Classify each change on the server by [decision 0044](../../architecture/decisions/0044-classify-event-field-changes-as-safe-asks-first-or-breaking.md), and run the use check for every Breaking change.
 
 ## CAT-KI-04. Catalog rows and senders use bare event names with no vendor prefix

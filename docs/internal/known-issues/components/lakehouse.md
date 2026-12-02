@@ -1,8 +1,8 @@
 ---
 title: Lakehouse sink known issues
 contract: ../../architecture/components/lakehouse.md
-updated: 2026-11-17
-verified_at: a29730c
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Lakehouse sink known issues

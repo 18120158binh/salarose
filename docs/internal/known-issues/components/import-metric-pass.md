@@ -1,8 +1,8 @@
 ---
 title: Import metric pass known issues
 contract: ../../architecture/components/import-metric-pass.md
-updated: 2026-11-17
-verified_at: 8e9b5a0
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Import metric pass known issues

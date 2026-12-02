@@ -1,8 +1,8 @@
 ---
 title: Data ingestion API known issues
 contract: ../../features/data-ingestion-api.md
-updated: 2026-11-17
-verified_at: 6c15fc1d
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Data ingestion API known issues
