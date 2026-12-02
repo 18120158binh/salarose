@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.cdp.platform.shared.batch.LockGuard;
 import com.cdp.platform.shared.batch.Tombstones;
+import com.cdp.platform.shared.identity.IdentifierNormalizer;
 import com.cdp.platform.shared.models.imports.DatasetVersion;
 import com.cdp.platform.shared.utils.PlaceholderIds;
 
@@ -29,7 +30,8 @@ class FileValidationTest {
 
     static FileValidation validation() throws Exception {
         DatasetVersion version = LargeFileCheck.orders();
-        RowValidator validator = new RowValidator(version, new Contacts("VN"), PlaceholderIds.DEFAULT,
+        RowValidator validator = new RowValidator(version, new IdentifierNormalizer(PlaceholderIds.DEFAULT, "VN"),
+            PlaceholderIds.DEFAULT,
             new Tombstones("k".repeat(32), Set.of()), Instant.parse("2026-11-14T01:50:00Z"),
             Limits.DEFAULT.historyLimit(), Limits.DEFAULT.futureLimit());
         return new FileValidation(version, validator, new GoldenFixturesTest.RecordingLookups(),
