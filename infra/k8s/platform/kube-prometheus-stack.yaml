@@ -86,6 +86,46 @@ spec:
         kube-state-metrics:
           nodeSelector:
             cdp.io/pool: platform
+          # Savepoint age per Flink job, for FlinkSavepointScheduleLate in pipeline-alerts.yaml (REC-NFR-04). The Flink
+          # operator's own metrics count snapshots per namespace only.
+          rbac:
+            extraRules:
+              - apiGroups: [flink.apache.org]
+                resources: [flinkdeployments, flinkstatesnapshots]
+                verbs: [list, watch]
+          customResourceState:
+            enabled: true
+            config:
+              kind: CustomResourceStateMetrics
+              spec:
+                resources:
+                  - groupVersionKind: {group: flink.apache.org, version: v1beta1, kind: FlinkStateSnapshot}
+                    metricNamePrefix: flink_snapshot
+                    labelsFromPath:
+                      namespace: [metadata, namespace]
+                      job: [metadata, labels, job-reference.name]
+                      trigger_type: [metadata, labels, snapshot.trigger-type]
+                      snapshot_type: [metadata, labels, snapshot.type]
+                      state: [status, state]
+                    metrics:
+                      - name: result_timestamp_seconds
+                        help: When the snapshot completed or failed.
+                        each:
+                          type: Gauge
+                          gauge:
+                            path: [status, resultTimestamp]
+                  - groupVersionKind: {group: flink.apache.org, version: v1beta1, kind: FlinkDeployment}
+                    metricNamePrefix: flink_deployment
+                    labelsFromPath:
+                      namespace: [metadata, namespace]
+                      job: [metadata, name]
+                    metrics:
+                      - name: created_timestamp_seconds
+                        help: When the FlinkDeployment was created.
+                        each:
+                          type: Gauge
+                          gauge:
+                            path: [metadata, creationTimestamp]
           resources:
             requests:
               cpu: 20m

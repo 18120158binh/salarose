@@ -97,6 +97,31 @@ spec:
             description: >-
               Checkpoints run every 30 seconds. Without them the job's exactly-once Kafka output never commits, so
               downstream sees nothing, even while the job state reads RUNNING.
+        # Each job takes a savepoint a day (REC-FR-02). A job older than 26 hours with no completed one counts too.
+        # The series come from kube-state-metrics over the operator's FlinkStateSnapshot resources.
+        - alert: FlinkSavepointScheduleLate
+          expr: |
+            (
+                time()
+                  - max by (job) (
+                      flink_snapshot_result_timestamp_seconds{namespace="cdp", snapshot_type="SAVEPOINT", trigger_type="PERIODIC", state="COMPLETED"}
+                    )
+                > 26 * 3600
+            )
+            or
+            (
+                time() - max by (job) (flink_deployment_created_timestamp_seconds{namespace="cdp"}) > 26 * 3600
+              unless on (job)
+                flink_snapshot_result_timestamp_seconds{namespace="cdp", snapshot_type="SAVEPOINT", trigger_type="PERIODIC", state="COMPLETED"}
+            )
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.job }} has had no scheduled savepoint for {{ $value | humanizeDuration }}"
+            description: >-
+              The operator triggers a savepoint a day and keeps 7 days of them (REC-NFR-04). Check the job's
+              FlinkStateSnapshot resources (snapshot.trigger-type=PERIODIC) for a FAILED or ABANDONED one and its
+              error. The job keeps running; a rollback can only reach the last savepoint.
         - alert: FlinkJobRestarting
           expr: |
             sum by (job_name) (increase(flink_jobmanager_job_numRestarts{namespace="cdp"}[1h])) > 0
