@@ -52,7 +52,7 @@ The data ingestion service ([decision 0057](../architecture/decisions/0057-run-t
 
 1. Rerun `infra/aws-free-plan/bootstrap-cluster.sh` so the secret `cdp-pg-ingest` exists, and apply Terraform so ECR has `cdp/ingest`.
 2. Sync. CloudNativePG creates the role `ingest` apart from the sync, so the migration Job can run V0009 before the role exists and fail the sync, with the previous release still running. Once `kubectl -n cdp get cluster cdp-pg -o jsonpath='{.status.managedRolesStatus}'` lists `ingest` as reconciled, sync again.
-3. In one overlay commit, add `../../apps/web/ingest` and an `images` entry for `cdp/ingest`. Run `build-images` with `ingest` to build its first tag. If the pods never become ready, the sync stops before the Ingress, and studio keeps serving `/v1`.
+3. In one overlay commit, add `../../apps/web/ingest` and an `images` entry for `cdp/ingest`. Run `build-images` with `ingest` to build its first tag. If the pods never become ready, the sync stops before the Ingress, and studio keeps serving `/v1`. That fallback holds only until the Ingress exists. After that, an ingest outage returns `503` on `/v1`, and studio serves it again only once step 5 removes the route.
 4. Check the route live:
    - `kubectl -n cdp get ingress ingest` shows studio's host with the path `/v1`.
    - Without a key, `curl -si -X POST https://studio.<IP_DASHED>.sslip.io/v1/events -d '{}'` returns `401`, and `kubectl -n cdp logs deploy/ingest` shows the request. Studio's log does not.
