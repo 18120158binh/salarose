@@ -4,7 +4,7 @@ id: "0060"
 status: accepted
 date: 2026-12-02
 tags: [identity, storage, postgres, flink, state]
-supersedes: []
+supersedes: ["0021"]
 superseded_by: []
 ---
 
