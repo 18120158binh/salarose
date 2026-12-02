@@ -124,6 +124,14 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false -input=false
       - run: terraform validate
+      # The main bucket holds the import drop zone and stays unversioned (REC-FR-11, DIM-NFR-08). Only the savepoint
+      # bucket module may turn versioning on, and only for the bucket it creates.
+      - name: Check the main bucket keeps no versions
+        run: |
+          files=$(grep -rl --include=*.tf --exclude-dir=.terraform 'resource "aws_s3_bucket_versioning"' . | sort)
+          [[ $files == ./modules/savepoint-bucket/main.tf ]] || { echo "versioning outside the savepoint bucket module: $files" >&2; exit 1; }
+          grep -q 'bucket = aws_s3_bucket.this.id' <(awk '/resource "aws_s3_bucket_versioning"/,/^}/' modules/savepoint-bucket/main.tf)
+          ! grep -rn --include=*.tf --exclude-dir=.terraform -A3 'modules/savepoint-bucket"' . | grep -q 'aws_s3_bucket\.flink' || { echo "the savepoint bucket module is given the main bucket" >&2; exit 1; }
       # The savepoint bucket keeps versions, and expires only noncurrent ones after 7 days (REC-FR-04).
       - name: Test the savepoint bucket
         working-directory: infra/aws-free-plan/terraform/modules/savepoint-bucket
