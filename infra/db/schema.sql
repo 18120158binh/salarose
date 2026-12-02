@@ -22,6 +22,9 @@ DROP TABLE IF EXISTS user_events CASCADE;
 DROP TABLE IF EXISTS user_event_fields CASCADE;
 DROP TABLE IF EXISTS user_event_fields CASCADE;
 DROP TABLE IF EXISTS identity_graph CASCADE;
+DROP TABLE IF EXISTS identity_merges;
+DROP TABLE IF EXISTS identity_identifiers;
+DROP TABLE IF EXISTS identity_sets;
 DROP TABLE IF EXISTS system_user_id_tokens;
 DROP TABLE IF EXISTS customer_attributes;
 DROP TABLE IF EXISTS pii_access_log;
@@ -73,6 +76,41 @@ CREATE TABLE IF NOT EXISTS ingestion_source_keys (
     revoked_at TIMESTAMP WITH TIME ZONE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ingestion_source_keys_active_app_id_key ON ingestion_source_keys (app_id) WHERE revoked_at IS NULL;
+-- The identity graph (decision 0060). identity_identifiers maps each identifier to the live root of its set,
+-- identity_sets holds every root and the lock row a merge takes, identity_merges one record per merge.
+CREATE TABLE IF NOT EXISTS identity_sets (
+    canon_id text PRIMARY KEY CHECK (canon_id <> ''),
+    retired_into text REFERENCES identity_sets(canon_id),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    retired_at TIMESTAMP WITH TIME ZONE,
+    CHECK ((retired_into IS NULL) = (retired_at IS NULL)),
+    CHECK (retired_into IS DISTINCT FROM canon_id)
+);
+
+CREATE TABLE IF NOT EXISTS identity_identifiers (
+    identifier_type text NOT NULL CHECK (identifier_type IN ('user_id', 'domain_userid', 'email', 'phone')),
+    identifier_value text NOT NULL CHECK (identifier_value <> ''),
+    canon_id text NOT NULL REFERENCES identity_sets(canon_id),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    primary key (identifier_type, identifier_value)
+);
+
+CREATE INDEX IF NOT EXISTS idx_identity_identifiers_canon ON identity_identifiers (canon_id, identifier_type);
+
+CREATE TABLE IF NOT EXISTS identity_merges (
+    retired_canon_id text PRIMARY KEY REFERENCES identity_sets(canon_id),
+    merge_id uuid NOT NULL UNIQUE,
+    winning_canon_id text NOT NULL REFERENCES identity_sets(canon_id),
+    cause_event_id uuid NOT NULL,
+    cause_event_timestamp TIMESTAMP WITH TIME ZONE NOT NULL,
+    linking_identifiers jsonb NOT NULL CHECK (jsonb_typeof(linking_identifiers) = 'array'),
+    merged_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    CHECK (winning_canon_id <> retired_canon_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_identity_merges_cause_event ON identity_merges (cause_event_id);
+
 CREATE TABLE IF NOT EXISTS identity_graph (
     domain_userid VARCHAR NOT NULL,
     user_id VARCHAR,
