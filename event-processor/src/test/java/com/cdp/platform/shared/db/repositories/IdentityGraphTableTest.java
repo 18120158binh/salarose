@@ -4,7 +4,6 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.jooq.conf.ParamType;
 import org.junit.jupiter.api.Test;
 
 class IdentityGraphTableTest {
@@ -31,25 +30,6 @@ class IdentityGraphTableTest {
         String sql = IdentityGraphTable.upsertQuery().getSQL();
 
         assertTrue(STAMPS_UPDATED_AT.matcher(sql).find(), sql);
-    }
-
-    @Test
-    void lookupReadsTheDevicesRowAndTheUsersNewestRowsApart() {
-        String sql = IdentityGraphTable.lookupQuery("d2", "u1").getSQL(ParamType.INLINED);
-
-        assertTrue(sql.contains("where \"domain_userid\" = 'd2'"), sql);
-        assertTrue(sql.contains(" union all "), sql);
-        assertTrue(sql.contains("order by \"updated_at\" desc, \"domain_userid\" asc fetch next 10 rows only"), sql);
-    }
-
-    @Test
-    void lookupReadsTheRowsOfTheEventsUserElseOfTheUserOnTheDevicesRow() {
-        String sql = IdentityGraphTable.lookupQuery("d2", "u1").getSQL(ParamType.INLINED);
-
-        assertTrue(sql
-            .contains("\"user_id\" = coalesce('u1', (select \"user_id\" from \"identity_graph\" "
-                + "where \"domain_userid\" = 'd2'))"),
-            sql);
     }
 
     @Test

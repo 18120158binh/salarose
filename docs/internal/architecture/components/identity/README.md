@@ -31,14 +31,9 @@ Event ingestion reads the identifiers from each hit and normalizes them by the r
 
 ## What changes when the drafts are accepted
 
-The accepted stitching contract describes the platform as it runs now. Each device keeps its own copy of its identity set. Since [decision 0021](../../decisions/0021-recheck-a-users-rows-to-carry-merges-to-the-users-devices.md), a device that holds a user rechecks the user's rows once a minute, so a merge on one device reaches the user's other devices within about a minute. Two problems remain:
+Before the identity graph, each device kept its own copy of its identity set, and a device that held a user rechecked the user's rows once a minute ([decision 0021](../../decisions/0021-recheck-a-users-rows-to-carry-merges-to-the-users-devices.md)). Merges were inferred, not recorded, and nothing announced them to later stages.
 
-- Merges are inferred, not recorded. Nothing says which `canon_id` retired into which, so a reader cannot map an old `canon_id` to the current one, and no rule can refuse a merge.
-- Nothing announces a merge to later stages. After a login, the person's metrics restart from empty, and the person can pass a journey and get its messages a second time.
-
-The identity graph and identity merges contracts address those. Both were accepted on 2026-11-14 ([decision 0050](../../decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md), [decision 0051](../../decisions/0051-fold-to-the-earliest-instance-and-count-nodes-through-merge-history.md)), and neither is built. When they are built, the stitching contract changes in the same change. Its algorithm reads and writes the graph, and its section "Merges reach the user's devices, not later stages" changes to say that merges reach later stages too.
-
-How the graph is stored and keyed is an architecture choice, not a contract. It needs a decision record that amends [decision 0005](../../decisions/0005-keep-live-state-in-flink.md) for identity state. Their open questions now have answers, so that record can be written.
+[Decision 0060](../../decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md) stores the graph in Postgres. Identity stitching now resolves every event through the graph, publishes each merge record to `identity-merges`, and reads the topic back to move each device's cached `canon_id` to the winner. The jobs that fold state under a retired `canon_id` are not built yet. Each contract's known-issues page says what is built.
 
 ## What is not specified yet
 

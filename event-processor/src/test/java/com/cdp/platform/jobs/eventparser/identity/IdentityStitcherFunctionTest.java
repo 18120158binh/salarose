@@ -1,13 +1,10 @@
 package com.cdp.platform.jobs.eventparser.identity;
 
-import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -16,23 +13,24 @@ import java.util.concurrent.TimeUnit;
 import org.apache.flink.api.common.serialization.SerializerConfigImpl;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.api.common.typeinfo.Types;
-import org.apache.flink.metrics.Counter;
-import org.apache.flink.runtime.jobgraph.OperatorID;
-import org.apache.flink.runtime.metrics.groups.InternalOperatorMetricGroup;
-import org.apache.flink.runtime.metrics.util.InterceptingOperatorMetricGroup;
-import org.apache.flink.runtime.metrics.util.InterceptingTaskMetricGroup;
-import org.apache.flink.runtime.operators.testutils.MockEnvironment;
-import org.apache.flink.runtime.operators.testutils.MockEnvironmentBuilder;
-import org.apache.flink.streaming.api.operators.KeyedProcessOperator;
+import org.apache.flink.runtime.checkpoint.OperatorSubtaskState;
+import org.apache.flink.runtime.state.StateBackend;
+import org.apache.flink.runtime.state.hashmap.HashMapStateBackend;
+import org.apache.flink.streaming.api.operators.co.CoBroadcastWithKeyedOperator;
 import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
-import org.apache.flink.streaming.util.KeyedOneInputStreamOperatorTestHarness;
+import org.apache.flink.streaming.util.KeyedBroadcastOperatorTestHarness;
+import org.apache.flink.streaming.util.KeyedTwoInputStreamOperatorTestHarness;
+import org.apache.flink.util.OutputTag;
 
 import com.cdp.platform.shared.db.repositories.IdentityGraphRepository;
-import com.cdp.platform.shared.db.repositories.IdentityGraphRepository.StoredRows;
 import com.cdp.platform.shared.db.repositories.UnreachableDatabase;
+import com.cdp.platform.shared.identity.Identifier;
+import com.cdp.platform.shared.identity.MergeRecord;
 import com.cdp.platform.shared.models.ParsedEvent;
-import com.cdp.platform.shared.models.db.IdentityGraph;
+import com.cdp.platform.shared.models.db.IdentityGraphRow;
 
+import static com.cdp.platform.shared.identity.IdentifierType.DOMAIN_USERID;
+import static com.cdp.platform.shared.identity.IdentifierType.USER_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -43,13 +41,13 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The stitcher run through its operator, keyed as the event parse job keys it,
- * with {@code identity_graph} held in memory. Every row the stitcher emits is
- * written to that table before the next event, as the sink does after its
- * batch interval.
+ * with the identity graph in memory. The second input is the merges read back
+ * from {@code identity-merges}.
  */
 class IdentityStitcherFunctionTest {
 
     private static final TypeInformation<ParsedEvent> EVENT = TypeInformation.of(ParsedEvent.class);
+    private static final Instant MERGED_AT = Instant.parse("2026-12-02T10:05:12.611Z");
 
     @Test
     void anEventWithoutAnIdentifierSkipsTheStitcher() {
@@ -75,244 +73,274 @@ class IdentityStitcherFunctionTest {
         assertEquals("u1", IdentityStitcherFunction.keyOf(event(null, "u1")));
     }
 
+    /** IDG-NFR-01. */
     @Test
-    void eventsWithOnlyAUserIdFollowAMergeOnTheUsersDevice() throws Exception {
-        IdentityGraphTable table = new IdentityGraphTable();
-        try (var harness = start(table)) {
-            send(harness, table, null, "u2");
-            // A shared device: u1 logs in, then u2. U(u1) sorts before U(u2), so the
-            // device gives u2 the root U(u1).
-            send(harness, table, "dS", "u1");
-            send(harness, table, "dS", "u2");
-            send(harness, table, null, "u2");
+    void aCachedDeviceResolvesWithNoStoreCall() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "d1", "u1");
+            int afterFirst = store.calls;
+            send(harness, "d1", "u1");
+            send(harness, "d1", null);
 
-            assertEquals(List.of(derived("u2"), derived("u1"), derived("u1"), derived("u1")), canonIds(harness));
+            assertEquals(afterFirst, store.calls);
+            assertEquals(List.of(root("u1"), root("u1"), root("u1")), canonIds(harness));
+        }
+    }
+
+    /** IDG-FR-03: a merge recorded elsewhere reaches a cached device. */
+    @Test
+    void aBroadcastMergeMovesACachedDeviceToTheWinnerWithNoStoreCall() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "dA", null);
+            MergeRecord merge = elsewhere(store, "dA", "u1").merges().getFirst();
+            harness.processElement2(merge, 0L);
+            int beforeNext = store.calls;
+            send(harness, "dA", null);
+
+            assertEquals(beforeNext, store.calls);
+            assertEquals(List.of(deviceRoot("dA"), root("u1")), canonIds(harness));
+            assertEquals(new IdentityGraphRow("dA", null, root("u1")), lastRow(harness));
         }
     }
 
     @Test
-    void anEventWithOnlyAUserIdWhoseReadFailsGetsTheUsersDerivedRoot() throws Exception {
-        IdentityGraphTable table = new IdentityGraphTable();
-        table.write(new IdentityGraph("d1", "u1", "canon-of-u1"));
-        try (var harness = start(table)) {
-            send(harness, table, null, "u1");
-            table.failing = true;
-            send(harness, table, null, "u1");
-            table.failing = false;
-            send(harness, table, null, "u1");
+    void aBroadcastChainIsFollowedToItsLiveRoot() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "d1", null);
+            harness.processElement2(merge(deviceRoot("d1"), "B"), 0L);
+            harness.processElement2(merge("B", "C"), 0L);
+            int beforeNext = store.calls;
+            send(harness, "d1", null);
 
-            assertEquals(List.of("canon-of-u1", derived("u1"), "canon-of-u1"), canonIds(harness));
-            assertEquals(List.of(new IdentityGraph("d1", "u1", "canon-of-u1")), table.rows());
+            assertEquals(beforeNext, store.calls);
+            assertEquals("C", canonIds(harness).getLast());
         }
     }
 
     @Test
-    void anEventWhoseReadFailsWritesNoRowAndLeavesTheDeviceAsItWas() throws Exception {
-        IdentityGraphTable table = new IdentityGraphTable();
-        try (var harness = start(table)) {
-            send(harness, table, "d1", null);
-            table.failing = true;
-            send(harness, table, "d1", "u2");
-            table.failing = false;
-            send(harness, table, "d1", null);
+    void theBroadcastForgetsMergesOlderThanSevenDays() throws Exception {
+        var harness = new KeyedBroadcastOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent>(
+            new CoBroadcastWithKeyedOperator<>(new InMemory(new CountingStore(), false),
+                List.of(IdentityStitcherFunction.RETIRED_ROOTS)),
+            IdentityStitcherFunction::keyOf, Types.STRING, 128, 1, 0);
+        try (harness) {
+            harness.setup(EVENT.createSerializer(new SerializerConfigImpl()));
+            harness.open();
+            harness.setProcessingTime(MERGED_AT.toEpochMilli());
+            harness.processBroadcastElement(merge("A", "B"), 0L);
+            Instant weekLater = MERGED_AT.plus(Duration.ofDays(7)).plusMillis(1);
+            harness.setProcessingTime(weekLater.toEpochMilli());
+            harness.processBroadcastElement(merge("C", "D", weekLater), 0L);
 
-            assertEquals(List.of(deviceRoot("d1"), derived("u2"), deviceRoot("d1")), canonIds(harness));
-            assertEquals(List.of(new IdentityGraph("d1", null, deviceRoot("d1"))), table.rows());
-        }
-    }
-
-    @Test
-    void eachEventWithADeviceWritesTheDevicesRow() throws Exception {
-        IdentityGraphTable table = new IdentityGraphTable();
-        try (var harness = start(table)) {
-            send(harness, table, "d1", null);
-            send(harness, table, "d1", "u1");
-
-            assertEquals(List.of(new IdentityGraph("d1", "u1", derived("u1"))), table.rows());
+            List<String> kept = new ArrayList<>();
+            harness
+                .getBroadcastState(IdentityStitcherFunction.RETIRED_ROOTS)
+                .entries()
+                .forEach(entry -> kept.add(entry.getKey()));
+            assertEquals(List.of("C"), kept);
         }
     }
 
     /**
-     * IDS-KI-17: a merge on a shared device reaches the user's other device once
-     * that device checks the user's rows again, a minute after its last read.
+     * IDG-NFR-03: a restart without a checkpoint reads the merge from the graph.
      */
     @Test
-    void aMergeOnAnotherDeviceReachesADeviceInStateWithinTheRecheckInterval() throws Exception {
-        assertTrue(derived("u1").compareTo(derived("u2")) < 0, "u1's root must sort first");
-        IdentityGraphTable table = new IdentityGraphTable();
-        try (var harness = start(table)) {
-            send(harness, table, "dA", "u2");
-            send(harness, table, "dS", "u1");
-            send(harness, table, "dS", "u2");
-            send(harness, table, "dA", "u2");
-            harness.setProcessingTime(Duration.ofMinutes(2).toMillis());
-            send(harness, table, "dA", "u2");
-            send(harness, table, "dA", null);
+    void aRestartWithoutACheckpointGetsTheWinnerFromTheGraph() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var before = start(new InMemory(store, false))) {
+            send(before, "dA", null);
+        }
+        elsewhere(store, "dA", "u1");
 
-            assertEquals(List
-                .of(derived("u2"), derived("u1"), derived("u1"), derived("u2"), derived("u1"),
-                    derived("u1")),
+        try (var restarted = start(new InMemory(store, false))) {
+            send(restarted, "dA", null);
+
+            assertEquals(List.of(root("u1")), canonIds(restarted));
+        }
+    }
+
+    /** IDG-FR-10. */
+    @Test
+    void aDeviceWhoseCacheExpiredResolvesToItsSetsCurrentCanonId() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "dA", null);
+            elsewhere(store, "dA", "u1");
+            harness.setProcessingTime(Duration.ofDays(30).toMillis());
+            send(harness, "dA", null);
+
+            assertEquals(List.of(deviceRoot("dA"), root("u1")), canonIds(harness));
+        }
+    }
+
+    /** Decision 0012. */
+    @Test
+    void anEventWithOnlyAUserIdKeepsNoStateAndReadsTheGraphEachTime() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, null, "u1");
+            int afterFirst = store.calls;
+            send(harness, null, "u1");
+
+            assertTrue(store.calls > afterFirst);
+            assertEquals(0, harness.numKeyedStateEntries());
+            assertEquals(List.of(root("u1"), root("u1")), canonIds(harness));
+            assertTrue(sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).isEmpty());
+        }
+    }
+
+    /** IMG-FR-01, and a replayed cause publishes its merge again. */
+    @Test
+    void aMergeIsPublishedOnceAndAReplayedCausePublishesItAgain() throws Exception {
+        CountingStore store = new CountingStore();
+        ParsedEvent login = event("d1", "u1", "e-login");
+        MergeRecord published;
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "d1", null);
+            harness.processElement1(login, 0L);
+
+            List<MergeRecord> merges = sideOutput(harness, IdentityStitcherFunction.MERGES);
+            assertEquals(1, merges.size());
+            published = merges.getFirst();
+            assertEquals(deviceRoot("d1"), published.retiredCanonId());
+            assertEquals(root("u1"), published.winningCanonId());
+            assertEquals("e-login", published.causeEventId());
+            assertEquals(List.of(new Identifier(USER_ID, "u1"), new Identifier(DOMAIN_USERID, "d1")),
+                published.linkingIdentifiers());
+        }
+
+        try (var replay = start(new InMemory(store, false))) {
+            replay.processElement1(login, 0L);
+
+            assertEquals(List.of(published), sideOutput(replay, IdentityStitcherFunction.MERGES));
+        }
+    }
+
+    /**
+     * A device's second user is refused (IDG-FR-07). The event takes its user's
+     * set, the device stays in the first, and the cache does not take the event.
+     */
+    @Test
+    void aRefusedLinkIsNotCached() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "d1", "u1");
+            send(harness, "d1", "u2");
+            send(harness, "d1", null);
+            int afterRefusal = store.calls;
+            send(harness, "d1", "u2");
+
+            assertTrue(store.calls > afterRefusal);
+            assertEquals(List.of(root("u1"), root("u2"), root("u1"), root("u2")), canonIds(harness));
+            assertTrue(sideOutput(harness, IdentityStitcherFunction.MERGES).isEmpty());
+        }
+    }
+
+    /** IDS-FR-09. */
+    @Test
+    void aFailedResolutionPublishesTheFallbackAndRecordsNothing() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "d1", null);
+            int rowsBefore = sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).size();
+            store.failing = true;
+            send(harness, "d1", "u2");
+            send(harness, "d2", null);
+            store.failing = false;
+            send(harness, "d1", null);
+
+            assertEquals(List.of(deviceRoot("d1"), root("u2"), deviceRoot("d2"), deviceRoot("d1")),
                 canonIds(harness));
-            assertEquals(derived("u1"), table.rowOf("dA").canonId());
+            assertTrue(sideOutput(harness, IdentityStitcherFunction.MERGES).isEmpty());
+            assertEquals(rowsBefore, sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).size());
+            assertTrue(store.graph.identifiers().containsKey(new Identifier(DOMAIN_USERID, "d1")));
+            assertFalse(store.graph.identifiers().containsKey(new Identifier(USER_ID, "u2")));
         }
     }
 
     /**
-     * IDS-KI-16: a device that read before the merged row was written converges
-     * on the merged root at its next check.
+     * IDS-NFR-06: a slow resolution holds only the events of its own key, which
+     * keep their order. Resolutions run on the lookup threads here.
      */
     @Test
-    void aDeviceThatMissedAnUnwrittenRowConvergesWithinTheRecheckInterval() throws Exception {
-        IdentityGraphTable table = new IdentityGraphTable();
-        try (var harness = start(table)) {
-            send(harness, table, "dA", "u2");
-            harness.processElement(event("dS", "u1"), 0L);
-            harness.processElement(event("dS", "u2"), 0L);
-            // dB reads before the shared device's rows are written.
-            send(harness, table, "dB", "u2");
-            harness.setProcessingTime(Duration.ofMinutes(2).toMillis());
-            send(harness, table, "dB", "u2");
-
-            assertEquals(List.of(derived("u2"), derived("u1"), derived("u1"), derived("u2"), derived("u1")),
-                canonIds(harness));
-        }
-    }
-
-    /**
-     * When two of a user's devices hold different roots, an event without a
-     * device takes the root they converge on, not the newest row's.
-     */
-    @Test
-    void anEventWithOnlyAUserIdTakesTheRootTheUsersDevicesConvergeOn() throws Exception {
-        IdentityGraphTable table = new IdentityGraphTable();
-        try (var harness = start(table)) {
-            send(harness, table, "dA", "u2");
-            send(harness, table, "dS", "u1");
-            send(harness, table, "dS", "u2");
-            send(harness, table, "dA", "u2");
-            send(harness, table, null, "u2");
-
-            assertEquals(derived("u1"), canonIds(harness).getLast());
-        }
-    }
-
-    /**
-     * IDS-KI-12: a slow read holds only the events of its own key. Reads run on
-     * the stitcher's lookup threads here, not on the test's.
-     */
-    @Test
-    void aSlowReadHoldsOnlyTheEventsOfItsOwnDevice() {
+    void aSlowResolutionHoldsOnlyTheEventsOfItsOwnDevice() {
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-            IdentityGraphTable table = new IdentityGraphTable();
-            table.write(new IdentityGraph("dOther", "u1", "canon-of-u1"));
-            try (var harness = start(new WithLookupThreads(table))) {
-                send(harness, table, "d2", null);
+            CountingStore store = new CountingStore();
+            try (var harness = start(new InMemory(store, true))) {
+                send(harness, "d2", null);
                 awaitOutputs(harness, 1);
-                table.gate = new CountDownLatch(1);
+                store.gate = new CountDownLatch(1);
 
-                send(harness, table, "d1", "u1");
-                send(harness, table, "d2", null);
-                send(harness, table, "d1", null);
+                send(harness, "d1", "u1");
+                send(harness, "d2", null);
+                send(harness, "d1", null);
                 assertEquals(List.of(deviceRoot("d2"), deviceRoot("d2")), canonIds(harness));
 
-                table.gate.countDown();
+                store.gate.countDown();
                 awaitOutputs(harness, 4);
 
-                assertEquals(List.of(deviceRoot("d2"), deviceRoot("d2"), "canon-of-u1", "canon-of-u1"),
+                assertEquals(List.of(deviceRoot("d2"), deviceRoot("d2"), root("u1"), root("u1")),
                     canonIds(harness));
             }
         });
     }
 
-    @Test
-    void clearingAFullStructureIsCounted() throws Exception {
-        IdentityGraphTable table = new IdentityGraphTable();
-        InterceptingOperatorMetricGroup metrics = new InterceptingOperatorMetricGroup();
-        try (var harness = start(table, metrics)) {
-            // The first login adds four entries and each later one two, so the 99th
-            // login is the first that could take the structure past 200.
-            for (int login = 0; login < 98; login++) {
-                send(harness, table, "kiosk", "user-" + login);
-            }
-            Counter cleared = (Counter) metrics.get("identityStructuresCleared");
-            assertEquals(0, cleared.getCount());
-
-            send(harness, table, "kiosk", "user-98");
-
-            assertEquals(1, cleared.getCount());
-        }
+    /**
+     * Records a link on another subtask, as an event of another key would, and
+     * returns its resolution.
+     */
+    private static IdentityGraph.Resolution elsewhere(CountingStore store, String domainUserid, String userId)
+        throws SQLException {
+        return new IdentityGraph(store.graph, () -> MERGED_AT)
+            .resolve(List.of(new Identifier(USER_ID, userId), new Identifier(DOMAIN_USERID, domainUserid)),
+                UUID.randomUUID().toString(), MERGED_AT);
     }
 
-    private static KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> start(
-        IdentityGraphTable table)
-        throws Exception {
-        return start(new WithTable(table), new InterceptingOperatorMetricGroup());
+    private static MergeRecord merge(String retired, String winner) {
+        return merge(retired, winner, MERGED_AT);
     }
 
-    private static KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> start(
-        IdentityStitcherFunction stitcher)
-        throws Exception {
-        return start(stitcher, new InterceptingOperatorMetricGroup());
+    private static MergeRecord merge(String retired, String winner, Instant mergedAt) {
+        return new MergeRecord(MergeRecord.mergeIdOf(retired), retired, winner, "e", mergedAt, List.of(), mergedAt);
     }
 
-    private static KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> start(
-        IdentityGraphTable table, InternalOperatorMetricGroup metrics)
-        throws Exception {
-        return start(new WithTable(table), metrics);
+    static KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> start(
+        IdentityStitcherFunction stitcher) throws Exception {
+        return start(stitcher, new HashMapStateBackend(), null);
     }
 
-    private static KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> start(
-        IdentityStitcherFunction stitcher, InternalOperatorMetricGroup metrics)
-        throws Exception {
-        MockEnvironment environment = new MockEnvironmentBuilder().setMetricGroup(new InterceptingTaskMetricGroup() {
-            @Override
-            public InternalOperatorMetricGroup getOrAddOperator(String name) {
-                return metrics;
-            }
-
-            @Override
-            public InternalOperatorMetricGroup getOrAddOperator(OperatorID operatorId, String name,
-                Map<String, String> additionalVariables) {
-                return metrics;
-            }
-        }).build();
-        var harness = new KeyedOneInputStreamOperatorTestHarness<>(
-            new KeyedProcessOperator<>(stitcher), IdentityStitcherFunction::keyOf, Types.STRING, environment);
+    static KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> start(
+        IdentityStitcherFunction stitcher, StateBackend backend, OperatorSubtaskState restored) throws Exception {
+        var harness = new KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent>(
+            new CoBroadcastWithKeyedOperator<>(stitcher, List.of(IdentityStitcherFunction.RETIRED_ROOTS)),
+            IdentityStitcherFunction::keyOf, null, Types.STRING);
         harness.setup(EVENT.createSerializer(new SerializerConfigImpl()));
+        harness.setStateBackend(backend);
+        if (restored != null) harness.initializeState(restored);
         harness.open();
         return harness;
     }
 
-    /** A parsed event as the parser emits it, before stitching. */
-    private static ParsedEvent event(String domainUserid, String userId) {
+    static ParsedEvent event(String domainUserid, String userId) {
+        return event(domainUserid, userId, UUID.randomUUID().toString());
+    }
+
+    static ParsedEvent event(String domainUserid, String userId, String eventId) {
         return new ParsedEvent(null, null, null, 0L, 0L, null, "view_page", userId, null, null, null, null,
-            domainUserid, null, null, null, "5f0c1a2e-8a51-4c4e-9d1b-1d2f3e4a5b6c");
+            domainUserid, null, null, null, eventId);
     }
 
-    private static void send(KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> harness,
-        IdentityGraphTable table, String domainUserid, String userId) throws Exception {
-        harness.processElement(event(domainUserid, userId), 0L);
-        writeEmittedRows(harness, table);
+    static void send(KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> harness,
+        String domainUserid, String userId) throws Exception {
+        harness.processElement1(event(domainUserid, userId), 0L);
     }
 
-    /**
-     * Writes the rows the stitcher emitted, as the sink does after its batch
-     * interval.
-     */
-    private static void writeEmittedRows(
-        KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> harness, IdentityGraphTable table) {
-        var written = harness.getSideOutput(IdentityStitcherFunction.DEVICE_MAPPINGS);
-        if (written == null) return;
-        for (StreamRecord<IdentityGraph> record = written.poll(); record != null; record = written.poll()) {
-            table.write(record.getValue());
-        }
-    }
-
-    /**
-     * Advances processing time until the stitcher has published {@code count}
-     * events, and writes the rows it emitted on the way.
-     */
-    private static void awaitOutputs(KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> harness,
+    /** Advances processing time until the stitcher has published {@code count}. */
+    static void awaitOutputs(
+        KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> harness,
         int count) throws Exception {
         while (harness.extractOutputValues().size() < count) {
             Thread.sleep(5);
@@ -320,86 +348,74 @@ class IdentityStitcherFunctionTest {
         }
     }
 
-    private static List<String> canonIds(
-        KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent> harness) {
+    static List<String> canonIds(
+        KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> harness) {
         return harness.extractOutputValues().stream().map(ParsedEvent::canonId).toList();
     }
 
-    private static String derived(String identifier) {
-        return UUID.nameUUIDFromBytes(("canon:" + identifier).getBytes(StandardCharsets.UTF_8)).toString();
+    private static <T> List<T> sideOutput(
+        KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> harness,
+        OutputTag<T> tag) {
+        var records = harness.getSideOutput(tag);
+        return records == null ? List.of() : records.stream().map(StreamRecord::getValue).toList();
     }
 
-    private static String deviceRoot(String domainUserid) {
-        return UUID
-            .nameUUIDFromBytes(("canon-domain_userid:" + domainUserid).getBytes(StandardCharsets.UTF_8))
-            .toString();
+    private static IdentityGraphRow lastRow(
+        KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> harness) {
+        return sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).getLast();
+    }
+
+    static String root(String userId) {
+        return USER_ID.derivedRoot(userId);
+    }
+
+    static String deviceRoot(String domainUserid) {
+        return DOMAIN_USERID.derivedRoot(domainUserid);
     }
 
     /**
-     * {@code identity_graph} in memory: one row per device, and a lookup that
-     * answers with the user's newest row, else the device's row.
+     * The graph in memory, counting its transactions. While {@link #failing} is
+     * set every transaction fails; while {@link #gate} is set each waits for it.
      */
-    private static final class IdentityGraphTable {
+    static final class CountingStore implements GraphStore {
 
-        // Insertion order is write order, so the last row of a user is the newest.
-        private final Map<String, IdentityGraph> byDevice = new LinkedHashMap<>();
-        private volatile boolean failing;
-        // While set, a read waits until it opens, as a read of a slow Postgres does.
-        private volatile CountDownLatch gate;
+        final InMemoryGraphStore graph = new InMemoryGraphStore();
+        volatile int calls;
+        volatile boolean failing;
+        volatile CountDownLatch gate;
 
-        synchronized void write(IdentityGraph row) {
-            IdentityGraph stored = byDevice.remove(row.domainUserid());
-            String userId = row.userId() != null ? row.userId() : stored == null ? null : stored.userId();
-            byDevice.put(row.domainUserid(), new IdentityGraph(row.domainUserid(), userId, row.canonId()));
-        }
-
-        StoredRows find(String domainUserid, String userId) throws SQLException {
+        @Override
+        public <T> T inTransaction(Work<T> work) throws SQLException {
             CountDownLatch waitFor = gate;
             try {
-                if (waitFor != null && !waitFor.await(10, TimeUnit.SECONDS)) throw new SQLException("read timed out");
+                if (waitFor != null && !waitFor.await(10, TimeUnit.SECONDS)) throw new SQLException("timed out");
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
-                throw new SQLException("read interrupted");
+                throw new SQLException("interrupted");
             }
-            return findNow(domainUserid, userId);
-        }
-
-        /**
-         * The device's row, and the user's rows newest first, as the lookup reads them.
-         */
-        private synchronized StoredRows findNow(String domainUserid, String userId) throws SQLException {
+            synchronized (this) {
+                calls++;
+            }
             if (failing) throw new SQLException("connection refused");
-            Optional<IdentityGraph> deviceRow = Optional
-                .ofNullable(domainUserid == null ? null : byDevice.get(domainUserid));
-            String user = userId != null ? userId : deviceRow.map(IdentityGraph::userId).orElse(null);
-            List<IdentityGraph> userRows = new ArrayList<>(byDevice.values())
-                .reversed()
-                .stream()
-                .filter(row -> user != null && user.equals(row.userId()))
-                .limit(IdentityGraphRepository.USER_ROW_LIMIT)
-                .toList();
-            return new StoredRows(deviceRow, userRows);
-        }
-
-        synchronized IdentityGraph rowOf(String domainUserid) {
-            return byDevice.get(domainUserid);
-        }
-
-        synchronized List<IdentityGraph> rows() {
-            return List.copyOf(byDevice.values());
+            return graph.inTransaction(work);
         }
     }
 
-    /** The stitcher reading the table on its own lookup threads. */
-    private static final class WithLookupThreads extends IdentityStitcherFunction {
+    /**
+     * The stitcher against a store in memory, resolving on its lookup threads or
+     * on the stream's thread.
+     */
+    static final class InMemory extends IdentityStitcherFunction {
 
         private static final long serialVersionUID = 1L;
 
-        private final transient IdentityGraphTable table;
+        private final transient GraphStore store;
+        private final boolean onLookupThreads;
 
-        WithLookupThreads(IdentityGraphTable table) {
+        InMemory(GraphStore store, boolean onLookupThreads) {
             super(UnreachableDatabase.CONFIG);
-            this.table = table;
+            this.store = store;
+            this.onLookupThreads = onLookupThreads;
         }
 
         @Override
@@ -408,36 +424,13 @@ class IdentityStitcherFunctionTest {
         }
 
         @Override
-        StoredRows findRows(String domainUserid, String userId) throws SQLException {
-            return table.find(domainUserid, userId);
-        }
-    }
-
-    /** The stitcher reading the table on the stream's thread. */
-    private static final class WithTable extends IdentityStitcherFunction {
-
-        private static final long serialVersionUID = 1L;
-
-        private final transient IdentityGraphTable table;
-
-        WithTable(IdentityGraphTable table) {
-            super(UnreachableDatabase.CONFIG);
-            this.table = table;
+        GraphStore openGraphStore() {
+            return store;
         }
 
         @Override
         Executor openLookupExecutor() {
-            return Runnable::run;
-        }
-
-        @Override
-        IdentityGraphRepository openIdentityRepository() {
-            return UnreachableDatabase.identityGraph();
-        }
-
-        @Override
-        StoredRows findRows(String domainUserid, String userId) throws SQLException {
-            return table.find(domainUserid, userId);
+            return onLookupThreads ? super.openLookupExecutor() : Runnable::run;
         }
     }
 }

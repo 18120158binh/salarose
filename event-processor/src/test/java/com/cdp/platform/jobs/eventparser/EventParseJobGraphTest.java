@@ -12,18 +12,22 @@ import org.apache.flink.runtime.OperatorIDPair;
 import org.apache.flink.runtime.jobgraph.JobGraph;
 import org.apache.flink.streaming.api.graph.StreamGraph;
 import org.apache.flink.streaming.api.graph.StreamNode;
+import org.apache.flink.streaming.api.operators.SimpleOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
+import org.apache.flink.streaming.api.operators.TwoInputStreamOperator;
 import org.apache.flink.streaming.runtime.operators.sink.SinkWriterOperatorFactory;
-import org.apache.flink.streaming.util.KeyedOneInputStreamOperatorTestHarness;
+import org.apache.flink.streaming.util.KeyedTwoInputStreamOperatorTestHarness;
 import org.apache.flink.util.InstantiationUtil;
 
 import com.cdp.platform.jobs.eventparser.identity.IdentityStitcherFunction;
 import com.cdp.platform.shared.config.DatabaseConfig;
 import com.cdp.platform.shared.db.repositories.CdcStreamOrder;
+import com.cdp.platform.shared.identity.MergeRecord;
 import com.cdp.platform.shared.models.ParsedEvent;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -147,13 +151,44 @@ class EventParseJobGraphTest {
     @Test
     void theStitcherOpensItsLookupPoolFromTheJobsDatabaseSettings() throws Exception {
         StreamGraph graph = EventParseJob.buildPipeline(DATABASE, new Configuration()).getStreamGraph();
-        StreamOperatorFactory<ParsedEvent> stitcher = InstantiationUtil
-            .clone(operatorFactory(graph, "identity-stitcher"));
+        TwoInputStreamOperator<ParsedEvent, MergeRecord, ParsedEvent> stitcher = twoInputs(
+            InstantiationUtil.clone(operatorFactory(graph, "identity-stitcher")));
 
-        try (var harness = new KeyedOneInputStreamOperatorTestHarness<String, ParsedEvent, ParsedEvent>(stitcher,
-            IdentityStitcherFunction::keyOf, Types.STRING)) {
+        try (var harness = new KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent>(
+            stitcher, IdentityStitcherFunction::keyOf, null, Types.STRING)) {
             assertDoesNotThrow(harness::open);
         }
+    }
+
+    /** The stitcher writes each merge to identity-merges and reads them back. */
+    @Test
+    void theStitcherWritesMergesToTheirTopicAndReadsThemBack() {
+        StreamGraph graph = EventParseJob.buildPipeline(DATABASE, new Configuration()).getStreamGraph();
+
+        assertEquals(List.of("identity-stitcher"), inputsOf(graph, "identity-merges-sink"));
+        assertTrue(inputsOf(graph, "identity-stitcher").contains("identity-merges-source"));
+    }
+
+    private static List<String> inputsOf(StreamGraph graph, String uid) {
+        StreamNode node = graph
+            .getStreamNodes()
+            .stream()
+            .filter(candidate -> uid.equals(candidate.getTransformationUID()))
+            .findFirst()
+            .orElseThrow();
+        return node
+            .getInEdges()
+            .stream()
+            .map(edge -> graph.getStreamNode(edge.getSourceId()).getTransformationUID())
+            .sorted()
+            .toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TwoInputStreamOperator<ParsedEvent, MergeRecord, ParsedEvent> twoInputs(
+        StreamOperatorFactory<ParsedEvent> factory) {
+        return (TwoInputStreamOperator<ParsedEvent, MergeRecord, ParsedEvent>) ((SimpleOperatorFactory<ParsedEvent>) factory)
+            .getOperator();
     }
 
     @SuppressWarnings("unchecked")

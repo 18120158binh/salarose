@@ -46,6 +46,14 @@ The shade plugin writes `event-processor/dependency-reduced-pom.xml` on every pa
 
 A first deploy creates the database from the migrations, starts every job without a savepoint, and needs none of the notes below. They describe changes between versions for a deployment that already runs. A note older than [Schema migrations on every sync](#schema-migrations-on-every-sync) may give SQL to run by hand. From that note on, a schema change ships as a migration, and its note says only what the migration changes and whether it is an expand or a contract step.
 
+### Stitching through the identity graph
+
+The event parse job now resolves every event through the identity graph tables, writes each merge record to the topic `identity-merges` (`KAFKA_IDENTITY_MERGES_TOPIC`), and reads the topic back. Only this job changes. `IDENTITY_RECHECK_INTERVAL` is gone.
+
+- Create `identity-merges` before the job starts. `infra/k8s/data/topics.yaml` declares it.
+- Start the job without a savepoint. The stitcher's operator id `identity-stitcher` is kept, but its old keyed state, `identity-dsu-state` among it, was written with a serializer this version no longer has, so a restore fails. This is inferred from the code, not run. Without a savepoint every device reads the graph once, and the graph tables start empty ([decision 0060](../architecture/decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)).
+- `identity_graph` is still written, now only when a device resolves through the graph or its `canon_id` moves to a merge winner.
+
 ### Schema migrations on every sync
 
 A schema change now ships as a migration file in `infra/db/migrations/`, and the Job `db-migrate` applies it on the next Argo CD sync, before any app rolls ([decision 0043](../architecture/decisions/0043-apply-schema-changes-as-migrations-on-every-sync.md)). Nobody runs DDL by hand. The CloudNativePG bootstrap no longer applies `schema.sql` or hands the objects to `cdp`, and the ConfigMaps `postgres-init-scripts` and `cdp-pg-schema-owner` are gone.

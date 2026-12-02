@@ -87,9 +87,8 @@ final class IdentityGraph {
             root = merge.root();
         }
         // Each merge commits on its own, so a replay can find some of its merges
-        // recorded
-        // and record the rest. Publish the recorded ones again, or a crash between two
-        // merges loses the first from identity-merges.
+        // recorded and record the rest. Publish the recorded ones again, or a crash
+        // between two merges loses the first from identity-merges.
         Set<String> recorded = merges.stream().map(MergeRecord::mergeId).collect(Collectors.toSet());
         List<MergeRecord> republished = ordered.size() > 1
             ? store
