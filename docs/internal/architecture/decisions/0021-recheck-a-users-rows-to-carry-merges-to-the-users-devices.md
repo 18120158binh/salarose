@@ -1,11 +1,11 @@
 ---
 title: Recheck a user's rows to carry merges to the user's devices
 id: "0021"
-status: proposed
+status: superseded
 date: 2026-10-18
 tags: [identity, state, postgres, flink]
 supersedes: []
-superseded_by: []
+superseded_by: ["0060"]
 ---
 
 # 0021. Recheck a user's rows to carry merges to the user's devices
