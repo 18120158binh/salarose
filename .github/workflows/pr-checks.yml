@@ -175,6 +175,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter studio lint
+      # next build type-checks only what the app imports, so test files need their own check. About 5s cold.
+      - run: pnpm --filter studio exec tsc --noEmit --incremental false
       - run: pnpm --filter studio test
       - run: pnpm studio:build
         env:

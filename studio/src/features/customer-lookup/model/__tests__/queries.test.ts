@@ -109,7 +109,7 @@ ${metricSql('P1', 'm_old', 'count', [])}`
 
   it('does not take a device id for a user id, or a user id for a device id', () => {
     const setup = identitySql([device('PD', 'shared-text'), user('PU', 'usr_only')])
-    const [byUserIdAsDevice] = runPostgres(setup, [searchQuery({ exact: 'usr_only', userIds: [] })])
+    const [byUserIdAsDevice] = runPostgres(setup, [searchQuery({ exact: 'usr_only', userIds: ['no-such-user'] })])
     expect(parseSearchRows(byUserIdAsDevice)).toEqual([])
     const [byDeviceAsUserId] = runPostgres(setup, [searchQuery({ exact: '', userIds: ['shared-text'] })])
     expect(parseSearchRows(byDeviceAsUserId)).toEqual([])
