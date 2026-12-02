@@ -3,11 +3,11 @@ title: Identifiers
 slug: identifiers
 purpose: Define the ids that point at a person, the form each is compared in, and which ones may link two identity sets.
 status: accepted
-implementation: planned
+implementation: partial
 area: event-processor
 tags: [identity, identifiers, normalization]
 created: 2026-10-21
-updated: 2026-11-17
+updated: 2026-12-02
 version: 1.0
 known_issues: ../../../known-issues/components/identity/identifiers.md
 ---
@@ -83,7 +83,7 @@ Two identifiers are equal only when their types are equal and their normalized v
 
 ### Derived roots
 
-Identity stitching gives an identifier with no stored mapping a root derived from its type and value, as [identity stitching](identity-stitching.md#derive-a-root) describes. A `user_id` derives its root from `canon:` and the value. A `domain_userid` derives it from `canon-domain_userid:` and the value. An `email` derives it from `canon-email:` and the normalized value, and a `phone` from `canon-phone:` and the normalized value. Identifiers of different types with one value therefore derive different roots. Identity stitching does not derive email or phone roots yet; it will when typed identifiers are built.
+Identity stitching gives an identifier with no stored mapping a root derived from its type and value, as [identity stitching](identity-stitching.md#derive-a-root) describes. A `user_id` derives its root from `canon:` and the value. A `domain_userid` derives it from `canon-domain_userid:` and the value. An `email` derives it from `canon-email:` and the normalized value, and a `phone` from `canon-phone:` and the normalized value. Identifiers of different types with one value therefore derive different roots. Identity stitching does not link email or phone yet, so it derives no root for them; the [identity graph](identity-graph.md) adds that.
 
 ```mermaid
 flowchart LR

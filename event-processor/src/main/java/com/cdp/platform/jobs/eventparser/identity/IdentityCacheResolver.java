@@ -4,8 +4,8 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Optional;
 
-import com.cdp.platform.jobs.eventparser.identity.DisjointSetUnion.IdentifierType;
 import com.cdp.platform.shared.db.repositories.IdentityGraphRepository.StoredRows;
+import com.cdp.platform.shared.identity.IdentifierType;
 import com.cdp.platform.shared.models.db.IdentityGraph;
 
 import org.slf4j.Logger;
