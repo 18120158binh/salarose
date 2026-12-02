@@ -61,7 +61,15 @@ pnpm --filter studio test
 
 ## 4. Build, publish, and roll out
 
-Follow the target's reference to build and publish. Then roll out in this order, so that every consumer runs before its producer:
+Follow the target's reference to build and publish. Before you roll any Flink job that is already running, check the age of its last completed checkpoint (REC-FR-12). Reach each JobManager's REST API, such as with `kubectl -n cdp port-forward svc/<FlinkDeployment name>-rest <local port>:8081` (for example `svc/customer-decision-job-rest`), one local port per job, and run:
+
+```bash
+python3 .agents/skills/deploy/scripts/checkpoint_age.py http://localhost:8081 http://localhost:8082 ...
+```
+
+It only reads `/jobs/overview` and `/jobs/<id>/checkpoints`. It exits `1` when a job's last completed checkpoint is older than 1 hour, when a job has none, or when a JobManager cannot be read. Then stop the deploy: roll no job, push nothing that rolls one, and leave the running jobs as they are. Tell the user which job failed and why, and report it in the summary under "skipped or failed". Go on only after its checkpoints complete again and the check passes. A first deploy, with no job running yet, skips the check.
+
+Then roll out in this order, so that every consumer runs before its producer:
 
 1. The schema. On an Argo CD target, the Job `db-migrate` applies every pending migration in `infra/db/migrations/` on each sync, before the apps, and a failed run stops the sync. Check its log with `kubectl -n cdp logs job/db-migrate`. On another target, run the same Job against the database before step 2, as [deployment](../../../docs/internal/operations/deployment.md#database) describes. Never run `schema.sql` against a database with data: it drops and recreates some tables.
 2. `CustomerProfileWriterJob`, `StateMachineJob`, and `CampaignOutboxJob`. They consume what the later jobs produce.
@@ -115,6 +123,7 @@ End with this table, filled in. A later agent must not need the transcript.
 | target / env | github / dev |
 | tag | sha-3f9c2a1b7d4e |
 | artifacts | `ghcr.io/<owner>/cdp-journey-engine-studio:<tag>`, JAR in release `v0.4.0` |
+| checkpoint age | passed, newest 2 min, oldest 4 min |
 | jobs running | 5 of 5, savepoints restored |
 | studio | `200` on `/login` |
 | previous tag | sha-91be03c4aa10 |

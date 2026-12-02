@@ -1,0 +1,63 @@
+{
+  "counts": {"restored": 1, "total": 1322, "in_progress": 0, "completed": 1320, "failed": 2},
+  "summary": {
+    "checkpointed_size": {"min": 18211, "max": 40211, "avg": 21003, "p50": 20550.0, "p90": 24001.0, "p95": 25987.0, "p99": 33012.0, "p999": 40211.0},
+    "state_size": {"min": 912033, "max": 1003421, "avg": 951230, "p50": 950112.0, "p90": 990001.0, "p95": 995112.0, "p99": 1001230.0, "p999": 1003421.0},
+    "end_to_end_duration": {"min": 41, "max": 2310, "avg": 133, "p50": 102.0, "p90": 240.0, "p95": 380.0, "p99": 1500.0, "p999": 2310.0},
+    "alignment_buffered": {"min": 0, "max": 0, "avg": 0, "p50": 0.0, "p90": 0.0, "p95": 0.0, "p99": 0.0, "p999": 0.0},
+    "processed_data": {"min": 0, "max": 0, "avg": 0, "p50": 0.0, "p90": 0.0, "p95": 0.0, "p99": 0.0, "p999": 0.0},
+    "persisted_data": {"min": 0, "max": 0, "avg": 0, "p50": 0.0, "p90": 0.0, "p95": 0.0, "p99": 0.0, "p999": 0.0}
+  },
+  "latest": {
+    "completed": {
+      "className": "completed",
+      "id": 1321,
+      "status": "COMPLETED",
+      "is_savepoint": false,
+      "savepointFormat": null,
+      "trigger_timestamp": 1764679140000,
+      "latest_ack_timestamp": 1764679140120,
+      "checkpointed_size": 20550,
+      "state_size": 950112,
+      "end_to_end_duration": 120,
+      "alignment_buffered": 0,
+      "processed_data": 0,
+      "persisted_data": 0,
+      "num_subtasks": 4,
+      "num_acknowledged_subtasks": 4,
+      "checkpoint_type": "CHECKPOINT",
+      "tasks": {},
+      "external_path": "s3://cdp-flink/checkpoints/customer-decision/8f3a2c1d4e5b6a7980a1b2c3d4e5f601/chk-1321",
+      "discarded": false
+    },
+    "savepoint": null,
+    "failed": {
+      "className": "failed",
+      "id": 1322,
+      "status": "FAILED",
+      "is_savepoint": false,
+      "savepointFormat": null,
+      "trigger_timestamp": 1764679200000,
+      "latest_ack_timestamp": -1,
+      "checkpointed_size": 0,
+      "state_size": 0,
+      "end_to_end_duration": 600000,
+      "alignment_buffered": 0,
+      "processed_data": 0,
+      "persisted_data": 0,
+      "num_subtasks": 4,
+      "num_acknowledged_subtasks": 3,
+      "checkpoint_type": "CHECKPOINT",
+      "tasks": {},
+      "failure_timestamp": 1764679800000,
+      "failure_message": "Checkpoint expired before completing."
+    },
+    "restored": {
+      "id": 1,
+      "restore_timestamp": 1764600003000,
+      "is_savepoint": true,
+      "external_path": "s3://cdp-flink/savepoints/customer-decision/savepoint-4f1a2b-0c9d8e7f6a5b"
+    }
+  },
+  "history": []
+}

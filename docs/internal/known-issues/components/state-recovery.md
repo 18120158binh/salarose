@@ -12,8 +12,9 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
 | REC-KI-05 | Risk | No copy of the raw events outlives Kafka's retention | REC-FR-08, REC-FR-13, REC-FR-14, REC-FR-15, REC-NFR-03 |
-| REC-KI-06 | Risk | No deploy checks the age of the last completed checkpoint before it rolls | REC-FR-12 |
+| REC-KI-06 | Risk | A push to the deploy branch outside the deploy skill rolls without the checkpoint age check | REC-FR-12 |
 | REC-KI-07 | Risk | The CI restore test restores the base branch's savepoints, not production's | REC-FR-06 |
+| REC-KI-08 | Risk | A deploy refused for an old checkpoint alerts no operator | REC-FR-12 |
 
 ## REC-KI-05. No copy of the raw events outlives Kafka's retention
 
@@ -24,12 +25,12 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 
 Tracked in #110.
 
-## REC-KI-06. No deploy checks the age of the last completed checkpoint before it rolls
+## REC-KI-06. A push to the deploy branch outside the deploy skill rolls without the checkpoint age check
 
-- **Symptom.** A deploy rolls a job whose checkpoints have failed for hours, and its savepoint, or the checkpoint it falls back to, can be that old.
-- **Cause.** The `deploy` skill (`.agents/skills/deploy/SKILL.md`) checks after the rollout that checkpoints complete. Nothing before the rollout reads the last completed checkpoint's time. `infra/k8s/apps/monitoring/pipeline-alerts.yaml` alerts on failed checkpoints, not on their age at a deploy.
-- **Evidence.** Read from the skill and the manifests at `218536f`.
-- **Fix direction.** Before the rollout, read each job's latest completed checkpoint from the Flink REST API (`/jobs/<id>/checkpoints`), and stop the deploy when it is older than 1 hour.
+- **Symptom.** A merge or push to `deploy/aws-free-plan` that does not go through the `deploy` skill rolls each changed Flink job even when its last completed checkpoint is hours old.
+- **Cause.** Only the `deploy` skill runs `.agents/skills/deploy/scripts/checkpoint_age.py`, before it pushes. A push to `deploy/aws-free-plan` starts `.github/workflows/build-images.yml`, which commits the new `newTag` to the overlay, and Argo CD syncs it. Nothing on that path reads the checkpoint age.
+- **Evidence.** Read from the skill, `build-images.yml`, and the overlay at `c58e5d4`.
+- **Fix direction.** Gate the path every rollout takes: run the same check where the cluster's REST API is reachable, such as an Argo CD PreSync hook in the `cdp` namespace, and fail the sync when a job's checkpoint is older than 1 hour.
 
 ## REC-KI-07. The CI restore test restores the base branch's savepoints, not production's
 
@@ -37,3 +38,10 @@ Tracked in #110.
 - **Cause.** The overlay on the deploy branch tags `flink-jobs` with `sha-d6d59d45c02c`, built before this repository's history began. `event-processor/scripts/restore-check.sh` cannot check out that commit, so for every job it warns and builds the old image from `BASE_REF` instead. CI then proves base to head, not production to head.
 - **Evidence.** The `flink-restore` log of PR #176 (run 46809175413) warns for all five jobs and restores from `49c5bc5`.
 - **Fix direction.** The next deploy from this history tags an image whose commit is in the repository, and the check then builds each job's running image again.
+
+## REC-KI-08. A deploy refused for an old checkpoint alerts no operator
+
+- **Symptom.** When the checkpoint age check refuses a rollout, only the person running the deploy learns of it. No alert reaches the on-call operator.
+- **Cause.** `.agents/skills/deploy/scripts/checkpoint_age.py` prints the failing job and exits `1`, and the `deploy` skill tells the user. `infra/k8s/apps/monitoring/pipeline-alerts.yaml` has `FlinkCheckpointsFailing`, which fires on failed checkpoints, but no rule fires on a checkpoint's age or on a refused deploy.
+- **Evidence.** Read from the script, the skill, and the alert rules at `c58e5d4`.
+- **Fix direction.** Add an alert rule on the age of each job's last completed checkpoint, firing above 1 hour, so the condition that refuses a deploy also pages the operator. Or have the gate in REC-KI-06's fix raise an alert when it fails.
