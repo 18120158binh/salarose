@@ -15,6 +15,7 @@ verified_at: 94bb994
 | DIA-KI-04 | Risk | Event writes queue behind one Kafka transaction per process | DIA-NFR-02 |
 | DIA-KI-05 | Risk | An app id can hold only one key | DIA-FR-18 |
 | DIA-KI-06 | Risk | The API runs inside studio | DIA-FR-41 |
+| DIA-KI-07 | Risk | A resent event counts twice once the person's dedupe window has moved past it | DIA-FR-08 |
 | [CAT-KI-04](event-catalog.md#cat-ki-04-catalog-rows-and-senders-use-bare-event-names-with-no-vendor-prefix) | Blocking | Senders and catalog rows use bare event names. Tracked in the event catalog's page. | DIA-FR-10 |
 
 ## DIA-KI-02. The app does not refuse plain HTTP
@@ -41,3 +42,10 @@ verified_at: 94bb994
 - **Cause.** The routes are Next route handlers in `app/v1/events/route.ts` and `app/v1/business-events/route.ts`, built into the `studio` image.
 - **Evidence.** Read from the code at `fe53fe6`.
 - **Fix direction.** Build the service of [decision 0057](../../architecture/decisions/0057-run-the-data-ingestion-api-as-its-own-service.md) with the same routes and checks, give it read access to `ingestion_source_keys` and write access to the two topics, then remove the two route handlers from `studio`. DIA-KI-02 and DIA-KI-04 move with the code.
+
+## DIA-KI-07. A resent event counts twice once the person's dedupe window has moved past it
+
+- **Symptom.** A client resends a batch after a timeout or a `5xx`, as DIA-NFR-04 allows, and an event in it counts twice in the person's metrics and journeys. This happens when, before the resend arrives, the person has 512 newer accepted events, or has had no accepted event for `USER_METRICS_STATE_RETENTION_DAYS` (31 days by default), or has been merged into another `canon_id`.
+- **Cause.** DIA-FR-08 has no limit, but the customer decision job, which the API relies on for it, dedupes only within DEC-FR-01's window. `CustomerBehaviorProcessFunction` in `event-processor/.../jobs/customerdecision/transforms/` keeps a person's accepted event ids in a ring of `REMEMBERED_EVENT_IDS = 512` slots, and `rememberEvent` forgets the oldest id when it takes its slot. The ring has the state TTL of `stateRetentionDays`, so all of it expires after a quiet period. The state is keyed by `canon_id` (`CustomerDecisionJob`, `keyBy(CustomerBehaviorProcessFunction::canonIdOf)`), and nothing copies the ring to the surviving `canon_id` on a merge, so the survivor has never seen the id.
+- **Evidence.** Read from the code. No test resends past the window.
+- **Fix direction.** Either bound DIA-FR-08 to DEC-FR-01's window in the contract, or dedupe on `event_id` in the API or a store with a stated retention. Which one is an open decision.
