@@ -59,7 +59,7 @@ Proposed shape. The migration that builds it carries the exact DDL.
 |---|---|---|---|
 | `identity_identifiers` | (`identifier_type`, `identifier_value`) | `canon_id`, the current root of the identifier's set; `created_at`; `updated_at`. Index on `canon_id`. | IDG-FR-01, IDG-FR-11, the limit check |
 | `identity_sets` | `canon_id` | `retired_into`, null while the root is live; `created_at`; `retired_at` | IDG-FR-02 (the lock row), IDG-FR-05 (the chain), IDG-FR-12 |
-| `identity_merges` | `retired_canon_id` | `merge_id`, `winning_canon_id`, `cause_event_id`, `cause_event_timestamp`, `linking_identifiers` as `jsonb`, `merged_at` | IDG-FR-08, IDG-FR-09, the [identity merges](../components/identity/identity-merges.md#interfaces) message |
+| `identity_merges` | `retired_canon_id` | `merge_id`, `winning_canon_id`, `cause_event_id`, `cause_event_timestamp`, `linking_identifiers` as `jsonb`, `merged_at`. Index on `cause_event_id`. | IDG-FR-08, IDG-FR-09, the [identity merges](../components/identity/identity-merges.md#interfaces) message |
 
 On a merge, the transaction rewrites `canon_id` on every identifier row of the retired set to the winner. The resolver's bound of 200 entries and the limits keep a set small, and merges are rare next to events. A lookup by identifier is then one index read, and the limit check is one count grouped by type over the joined `canon_id` values. A lookup by a retired `canon_id` follows `retired_into` to the live root (IDG-FR-05). A chain never loops, because a retired root never names a set again (IDG-FR-12).
 
@@ -82,7 +82,7 @@ The stitcher is keyed by device ([decision 0012](0012-resolve-events-without-a-d
 | B. Route every merge through one operator with parallelism 1 | Serial by construction, but every merge crosses the network to one subtask and back to the device's key, and that operator caps merge throughput. It still needs Postgres for durability, so it adds a hop without removing the transaction. |
 | C. Advisory locks keyed by a hash of each root | Works if taken in a fixed order. Decision 0002's incident was advisory locks, and a row lock on `identity_sets` also guards the row it changes. |
 
-New identifiers take no lock. The stitcher inserts them with `ON CONFLICT DO NOTHING` and reads the row back. When two devices first see one email at the same moment, both read the same row, and the second event links through it.
+Attaching a new identifier to an existing set takes the same lock. The transaction locks the set's `identity_sets` row, re-reads `retired_into` and follows it to the live root, checks the limit for the identifier's type, and inserts the identifier row under that root. Without the lock, an insert could race a merge and leave a row on a retired root, which breaks the one-level lookup and IDG-FR-05. It could also let two devices each add an email at once and push the set past its limit (IDG-FR-07, IDG-FR-13). Only an identifier that starts a set of its own skips the lock: it inserts its derived root into `identity_sets` and its own row, both with `ON CONFLICT DO NOTHING`, and reads the rows back. When two devices first see one email at the same moment, both read the same row, and the second event links through it as a merge.
 
 Recommendation: **A**.
 
@@ -92,13 +92,13 @@ A device whose set is cached does not query Postgres (IDG-NFR-01), so it needs t
 
 | Option | Trade-off |
 |---|---|
-| A. The job reads `identity-merges` back and broadcasts it to every stitcher subtask (proposed) | Each subtask keeps a broadcast map from retired root to winner, held as long as device state, 7 days. A cached device whose root is in the map takes the winner at its next event. Delay is the topic's end-to-end latency, well under 5 seconds when the job is healthy. Works for anonymous devices and email or phone links, which the recheck misses. Merges are rare, so the map stays small. A device whose state expired reads Postgres anyway. Needs a source on the job's own topic and a two-input stitcher. Flink 2.2 has no in-job iteration, as decision 0021 found, so the loop goes through Kafka. |
+| A. The job reads `identity-merges` back and broadcasts it to every stitcher subtask (proposed) | Each subtask keeps a broadcast map from retired root to winner, held as long as device state, 7 days. A cached device whose root is in the map follows the map from winner to winner until it reaches a root the map does not retire, and takes that live root at its next event. On a start without a checkpoint the source reads from the latest offset: device state is empty then, so every device reads Postgres, which already holds every merge. Delay is the topic's end-to-end latency, well under 5 seconds when the job is healthy. Works for anonymous devices and email or phone links, which the recheck misses. Merges are rare, so the map stays small. A device whose state expired reads Postgres anyway. Needs a source on the job's own topic and a two-input stitcher. Flink 2.2 has no in-job iteration, as decision 0021 found, so the loop goes through Kafka. |
 | B. Shorten the decision 0021 recheck to 5 seconds | No new wiring. One read per active logged-in device every 5 seconds, twelve times today's load, most of it finding nothing. Devices without a `user_id` are never rechecked, so a merge through email or phone does not reach them. |
 | C. CDC on `identity_sets` | Fast, but adds a replication slot, which decision 0052 works to avoid, and the slot holds WAL while the job is down. |
 
-The topic already exists for [identity merges](../components/identity/identity-merges.md), keyed by the retired `canon_id`, so option A adds a reader, not a topic.
+The [identity merges](../components/identity/identity-merges.md) contract already requires the topic, keyed by the retired `canon_id`, so option A adds a reader of a topic the build creates anyway.
 
-A merge record must not be lost between the Postgres commit and the Kafka write. If the job fails after the commit and replays the causing event, the transaction finds the roots equal and records nothing (IDG-FR-09). It then finds the `identity_merges` row whose `cause_event_id` is the event's, and publishes that record again with the same `merge_id`. Readers already apply a record twice safely (IMG-FR-02).
+A merge record must not be lost between the Postgres commit and the Kafka write. If the job fails after the commit and replays the causing event, the transaction finds the roots equal and records nothing (IDG-FR-09). It then finds every `identity_merges` row whose `cause_event_id` is the event's, since one event can cause more than one merge, and publishes each record again with its own `merge_id`. Readers already apply a record twice safely (IMG-FR-02).
 
 Recommendation: **A**. It supersedes decision 0021's recheck and its `IDENTITY_RECHECK_INTERVAL`.
 
