@@ -38,15 +38,24 @@ final class PostgresGraphStore implements GraphStore {
     private static final int MAX_ATTEMPTS = 10;
 
     private final DataSource dataSource;
+    private final int readTimeoutMillis;
 
-    PostgresGraphStore(DataSource dataSource) {
+    /**
+     * @param readTimeoutMillis
+     *            how long one statement may wait for Postgres before it fails,
+     *            or 0 for no limit
+     */
+    PostgresGraphStore(DataSource dataSource, int readTimeoutMillis) {
         this.dataSource = dataSource;
+        this.readTimeoutMillis = readTimeoutMillis;
     }
 
     @Override
     public <T> T inTransaction(Work<T> work) throws SQLException {
         for (int attempt = 1;; attempt++) {
             try (Connection connection = dataSource.getConnection()) {
+                // The pool resets the timeout when the connection returns to it.
+                if (readTimeoutMillis > 0) connection.setNetworkTimeout(Runnable::run, readTimeoutMillis);
                 connection.setAutoCommit(false);
                 try {
                     T result = work.run(new JdbcTransaction(connection));

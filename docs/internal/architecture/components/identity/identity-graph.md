@@ -3,7 +3,7 @@ title: Identity graph
 slug: identity-graph
 purpose: Keep one record of every identity set, shared by every device and job, so that a merge recorded anywhere applies everywhere.
 status: accepted
-implementation: planned
+implementation: partial
 area: event-processor
 tags: [identity, graph, merge, state]
 created: 2026-10-21
@@ -16,7 +16,7 @@ known_issues: ../../../known-issues/components/identity/identity-graph.md
 
 ## Purpose
 
-Today each device keeps its own copy of its identity set. When a merge on one device changes a person's `canon_id`, the person's other devices learn of it by rechecking the user's rows once a minute ([decision 0021](../../decisions/0021-recheck-a-users-rows-to-carry-merges-to-the-users-devices.md)). Until then their events build metrics and journeys under the old id, and nothing records the merge itself. The identity graph is one record of which identifiers belong to which identity set, shared by every device and every job. A merge recorded anywhere applies to every later resolution, and the graph keeps the history of every merge. It also holds the rules that allow or refuse a merge. [Decision 0050](../../decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md) settles shared devices, limits, unmerge, the convergence bound, tenancy, and readers. How the graph is stored is a separate decision record that amends decision 0005.
+Before the graph, each device kept its own copy of its identity set. When a merge on one device changed a person's `canon_id`, the person's other devices learned of it by rechecking the user's rows once a minute ([decision 0021](../../decisions/0021-recheck-a-users-rows-to-carry-merges-to-the-users-devices.md)). Until then their events built metrics and journeys under the old id, and nothing recorded the merge itself. The identity graph is one record of which identifiers belong to which identity set, shared by every device and every job. A merge recorded anywhere applies to every later resolution, and the graph keeps the history of every merge. It also holds the rules that allow or refuse a merge. [Decision 0050](../../decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md) settles shared devices, limits, unmerge, the convergence bound, tenancy, and readers. How the graph is stored is a separate decision record that amends decision 0005.
 
 ## Scope
 
@@ -57,7 +57,7 @@ A household shares a tablet. The example uses the merge rules of [identity stitc
 4. `u2` logs in on `dS`. The event links the two sets, and each holds a `user_id`. A set holds at most one `user_id`, so the graph refuses the merge and counts it. Both sets stay apart, and the event resolves to `U(u2)`, the set of its `user_id`. `dS` stays in `U(u1)`'s set.
 5. An anonymous phone `dC` browses, then `u2` logs in on it. The event links `{dC}` with `u2`'s set, and only one of them holds a `user_id`. The graph records one merge: `U(dC)` retired into `U(u2)`. `dA` and `dB` keep `U(u2)`.
 
-Today the platform merges the two accounts in step 4, and `dA` and `dB` reach the winner at their next recheck, up to a minute later, with no record of the merge.
+Before the graph, the platform merged the two accounts in step 4, and `dA` and `dB` reached the winner at their next recheck, up to a minute later, with no record of the merge.
 
 ### Limits
 
@@ -68,7 +68,7 @@ Today the platform merges the two accounts in step 4, and `dA` and `dB` reach th
 | `phone` | 5 |
 | `domain_userid` | No limit of its own. The resolver's bound of 200 entries for each structure applies. |
 
-A refused merge resolves the event to the set of its `user_id`, or, when it has none, to the set of its highest-priority identifier. No identifier moves between sets.
+A refused merge resolves the event to the set of its `user_id`, or, when it has none, to the set of its highest-priority identifier. No identifier moves between sets. A new identifier that would break its set's limit is not added. The graph counts a refusal for each event that causes it, so an event that carries the same refused link again counts again. The owner decided this on 2026-12-02.
 
 ## Algorithm
 
@@ -100,7 +100,7 @@ A lookup by a retired `canon_id` follows the chain to the end and returns the cu
 | IDG-FR-04 | A lookup must see every merge that the graph recorded before the lookup started. |
 | IDG-FR-05 | A lookup by a retired `canon_id` must return the current `canon_id` of its set, following any merge chain. |
 | IDG-FR-06 | The graph must pick the winner of a merge by the rules of identity stitching (IDS-FR-02, IDS-FR-03), with the priority of each type from [Identifiers](identifiers.md#identifier-types). |
-| IDG-FR-07 | The graph must refuse a merge that would break a limit. A refused merge must leave both sets as they are. The graph must count it and log it with both `canon_id` values. |
+| IDG-FR-07 | The graph must refuse a merge that would break a limit. A refused merge must leave both sets as they are. The graph must count it once for each event that causes it, and log it with both `canon_id` values. The owner decided the count per event on 2026-12-02. |
 | IDG-FR-08 | The graph must keep one merge record for each merge, with the winning `canon_id`, the retired `canon_id`, the causing event's `event_id` and event time, the linking identifiers, and the time the graph recorded the merge. |
 | IDG-FR-09 | Processing a causing event a second time must not record a second merge or change the winner. |
 | IDG-FR-10 | The graph must not forget an identifier or a merge record because of inactivity. Only the deletion of a person, which is not specified yet, may remove them. |

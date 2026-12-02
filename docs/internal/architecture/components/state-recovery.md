@@ -145,12 +145,20 @@ Steps:
 | A scheduled savepoint fails | Alert. The job keeps running. The next schedule tries again. |
 | A deploy's savepoint fails | With a completed checkpoint younger than 1 hour, the deploy rolls from it. Otherwise the deploy is refused, the running job keeps running, and an operator is alerted (REC-FR-03). |
 | A deploy finds the job's last completed checkpoint older than 1 hour | The deploy refuses to roll. The running job keeps running, and an operator is alerted (REC-FR-12). |
-| A restore test fails in CI | The change does not merge until the build restores the savepoint, or a decision accepts the state loss. |
+| A restore test fails in CI | The change does not merge until the build restores the savepoint, or a decision accepts the state loss and it is listed under [Accepted state losses](#accepted-state-losses). The test then drops only the listed state, and any other dropped state still fails it. |
 | A savepoint is restored past the CDC restore window | The job skips CDC changes up to its slot's position, as JEX-NFR-10 says. Apply campaign edits again after the restore. |
 | The projection is behind | A miss reads values up to one coalescing window plus one flush old (REC-NFR-02). |
 | `raw_events` has a gap, such as an outage longer than Kafka's retention | A rebuild over the gap is not exact. It reports the gap by offset. |
 | A rebuild's input is incomplete | The rebuild is not exact. It reports which input was missing. |
 | A rebuild reaches the start of the rebuild window | State from older inputs is not rebuilt (REC-NFR-06). The report says so. |
+
+### Accepted state losses
+
+A restore test that drops state passes only for a loss listed here. Each line names the job, the state dropped, and who accepted the loss. A line can go once the build that drops the state is deployed.
+
+| Job | State dropped | Accepted by |
+|---|---|---|
+| Event parse | The identity stitcher's per-device identity sets. The stitcher now caches the identity graph's sets, and each device resolves through the graph again ([decision 0060](../decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)). | Owner, 2026-12-02, PR #183 |
 
 ## Acceptance criteria
 

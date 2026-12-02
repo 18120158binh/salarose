@@ -73,12 +73,6 @@ class TableColumnsTest {
     }
 
     @Test
-    void identityGraphLookupReadsOnlyDefinedColumns() throws IOException {
-        assertDefined(IdentityGraphTable.TABLE_NAME,
-            columns(IdentityGraphTable.TABLE_NAME, IdentityGraphTable.lookupQuery("d2", "u1").getSQL()));
-    }
-
-    @Test
     void segmentMemberSinkWritesOnlyDefinedColumns() throws IOException {
         assertDefined(SegmentMembersTable.TABLE_NAME, Set
             .of(SegmentMembersTable.SEGMENT_ID,

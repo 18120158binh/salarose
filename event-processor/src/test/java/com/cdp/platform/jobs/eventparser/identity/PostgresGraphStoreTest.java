@@ -39,7 +39,7 @@ class PostgresGraphStoreTest extends IdentityGraphScenarios {
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute("TRUNCATE identity_merges, identity_identifiers, identity_sets");
         }
-        return new PostgresGraphStore(dataSource);
+        return new PostgresGraphStore(dataSource, 0);
     }
 
     @RepeatedTest(20)
