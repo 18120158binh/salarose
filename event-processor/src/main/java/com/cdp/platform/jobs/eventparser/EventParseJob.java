@@ -239,7 +239,7 @@ public class EventParseJob {
             .process(new IdentityStitcherFunction(databaseConfig))
             .returns(parsedType)
             .name("Identity Stitcher")
-            .uid("identity-stitcher");
+            .uid("identity-stitcher-graph");
         // An event with no identifier keeps its null canon_id and goes around the
         // stitcher, so no key collects all of them.
         DataStream<ParsedEvent> withoutIdentifier = gatedStream

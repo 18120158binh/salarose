@@ -92,15 +92,16 @@ class EventParseJobGraphTest {
     /**
      * The ids that the stateful operators had before the parser became a
      * DataStream function, so a savepoint from then restores their state. The
-     * values were read from the job graph of both versions at parallelism 2.
+     * values were read from the job graph of both versions at parallelism 2. The
+     * stitcher is left out: it took a new id with the identity graph, so a restore
+     * with allowNonRestoredState drops its old state.
      */
     @Test
     void theStatefulOperatorsKeepTheirIdsAcrossTheTypedParser() {
         Map<String, String> expected = new TreeMap<>(Map
             .of("snowplow-good-source", "cbc357ccb763df2852fee8c4fc7d55f2", "catalog-events-source",
                 "3eb22acf4dcb1565771c82c6c474f37c", "catalog-attributes-source", "8d4adc0f5c5f12c9da46d733d6bce264",
-                "catalog-schema-gate", "2660f294e5ff6612d136e35a8fffb3fc", "identity-stitcher",
-                "2a4497189d7cd2d44885f4f3a3636485", "postgres-identity-graph-sink",
+                "catalog-schema-gate", "2660f294e5ff6612d136e35a8fffb3fc", "postgres-identity-graph-sink",
                 "e27ff1663b1c135df20a7acaa188e3a6"));
         Configuration settings = new Configuration();
         settings.set(CoreOptions.DEFAULT_PARALLELISM, 2);
@@ -152,7 +153,7 @@ class EventParseJobGraphTest {
     void theStitcherOpensItsLookupPoolFromTheJobsDatabaseSettings() throws Exception {
         StreamGraph graph = EventParseJob.buildPipeline(DATABASE, new Configuration()).getStreamGraph();
         TwoInputStreamOperator<ParsedEvent, MergeRecord, ParsedEvent> stitcher = twoInputs(
-            InstantiationUtil.clone(operatorFactory(graph, "identity-stitcher")));
+            InstantiationUtil.clone(operatorFactory(graph, "identity-stitcher-graph")));
 
         try (var harness = new KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent>(
             stitcher, IdentityStitcherFunction::keyOf, null, Types.STRING)) {
@@ -165,8 +166,8 @@ class EventParseJobGraphTest {
     void theStitcherWritesMergesToTheirTopicAndReadsThemBack() {
         StreamGraph graph = EventParseJob.buildPipeline(DATABASE, new Configuration()).getStreamGraph();
 
-        assertEquals(List.of("identity-stitcher"), inputsOf(graph, "identity-merges-sink"));
-        assertTrue(inputsOf(graph, "identity-stitcher").contains("identity-merges-source"));
+        assertEquals(List.of("identity-stitcher-graph"), inputsOf(graph, "identity-merges-sink"));
+        assertTrue(inputsOf(graph, "identity-stitcher-graph").contains("identity-merges-source"));
     }
 
     private static List<String> inputsOf(StreamGraph graph, String uid) {

@@ -239,6 +239,22 @@ class IdentityStitcherFunctionTest {
         }
     }
 
+    @Test
+    void aMergeCommittedBeforeAFailureIsStillPublished() throws Exception {
+        CountingStore store = new CountingStore();
+        try (var harness = start(new InMemory(store, false))) {
+            send(harness, "dC", null);
+            send(harness, "dA", "u2");
+            store.failAfterMerges = 0;
+            send(harness, "dC", "u2");
+
+            List<MergeRecord> published = sideOutput(harness, IdentityStitcherFunction.MERGES);
+            assertEquals(1, published.size());
+            assertEquals(deviceRoot("dC"), published.get(0).retiredCanonId());
+            assertEquals(root("u2"), published.get(0).winningCanonId());
+        }
+    }
+
     /** IDS-FR-09. */
     @Test
     void aFailedResolutionPublishesTheFallbackAndRecordsNothing() throws Exception {
@@ -382,6 +398,8 @@ class IdentityStitcherFunctionTest {
         final InMemoryGraphStore graph = new InMemoryGraphStore();
         volatile int calls;
         volatile boolean failing;
+        // Set: every transaction after the graph records one more merge fails.
+        volatile Integer failAfterMerges;
         volatile CountDownLatch gate;
 
         @Override
@@ -397,6 +415,8 @@ class IdentityStitcherFunctionTest {
                 calls++;
             }
             if (failing) throw new SQLException("connection refused");
+            Integer armedAt = failAfterMerges;
+            if (armedAt != null && graph.merges().size() > armedAt) throw new SQLException("connection lost");
             return graph.inTransaction(work);
         }
     }

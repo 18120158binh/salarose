@@ -51,7 +51,7 @@ A first deploy creates the database from the migrations, starts every job withou
 The event parse job now resolves every event through the identity graph tables, writes each merge record to the topic `identity-merges` (`KAFKA_IDENTITY_MERGES_TOPIC`), and reads the topic back. Only this job changes. `IDENTITY_RECHECK_INTERVAL` is gone.
 
 - Create `identity-merges` before the job starts. `infra/k8s/data/topics.yaml` declares it.
-- Start the job without a savepoint. The stitcher's operator id `identity-stitcher` is kept, but its old keyed state, `identity-dsu-state` among it, was written with a serializer this version no longer has, so a restore fails. This is inferred from the code, not run. Without a savepoint every device reads the graph once, and the graph tables start empty ([decision 0060](../architecture/decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)).
+- Restore from the last savepoint with `allowNonRestoredState`. The stitcher runs under a new operator id, `identity-stitcher-graph`, so Flink does not map the old `identity-stitcher` state onto it, and `allowNonRestoredState` drops that state. The old state was written with a serializer this version no longer has, so it could not be read anyway. The other operators keep their ids and restore as usual. Starting without a savepoint also works: every device then reads the graph once, and the graph tables start empty ([decision 0060](../architecture/decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)). This is inferred from the code, not run.
 - `identity_graph` is still written, now only when a device resolves through the graph or its `canon_id` moves to a merge winner.
 
 ### Schema migrations on every sync

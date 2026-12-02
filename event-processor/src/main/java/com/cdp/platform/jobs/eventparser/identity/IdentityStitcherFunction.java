@@ -250,6 +250,9 @@ public class IdentityStitcherFunction
             resolution = read.join();
         } catch (CompletionException failure) {
             if (!(failure.getCause() instanceof SQLException sqlFailure)) throw failure;
+            if (sqlFailure instanceof IdentityGraph.Failed partial) {
+                partial.committed().forEach(record -> context.output(MERGES, record));
+            }
             // IDS-FR-09: keep nothing and record no merge, so the next event reads again.
             LOG
                 .warn("Failed to resolve through the identity graph; the event's canon_id is not kept: {}",

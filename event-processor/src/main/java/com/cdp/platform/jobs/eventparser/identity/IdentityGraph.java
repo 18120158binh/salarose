@@ -67,11 +67,38 @@ final class IdentityGraph {
             .stream()
             .sorted(Comparator.comparingInt((Identifier id) -> id.type().priority()).reversed())
             .toList();
-        Identifier anchor = ordered.get(0);
         Map<Identifier, String> stored = store.inTransaction(tx -> tx.roots(ordered));
 
-        String root = stored.containsKey(anchor) ? live(stored.get(anchor)) : startSet(anchor);
         List<MergeRecord> merges = new ArrayList<>();
+        try {
+            return resolve(ordered, stored, merges, eventId, eventTime);
+        } catch (SQLException failure) {
+            throw new Failed(merges, failure);
+        }
+    }
+
+    /**
+     * A resolution that failed after some of its merges committed. Each merge
+     * commits on its own and no replay follows a handled failure, so the caller
+     * must publish {@link #committed} or they never reach identity-merges.
+     */
+    static final class Failed extends SQLException {
+        private final transient List<MergeRecord> committed;
+
+        Failed(List<MergeRecord> committed, SQLException cause) {
+            super(cause.getMessage(), cause.getSQLState(), cause);
+            this.committed = List.copyOf(committed);
+        }
+
+        List<MergeRecord> committed() {
+            return committed;
+        }
+    }
+
+    private Resolution resolve(List<Identifier> ordered, Map<Identifier, String> stored, List<MergeRecord> merges,
+        String eventId, Instant eventTime) throws SQLException {
+        Identifier anchor = ordered.get(0);
+        String root = stored.containsKey(anchor) ? live(stored.get(anchor)) : startSet(anchor);
         List<Refused> refusals = new ArrayList<>();
         for (Identifier identifier : ordered.subList(1, ordered.size())) {
             String other = stored.get(identifier);
