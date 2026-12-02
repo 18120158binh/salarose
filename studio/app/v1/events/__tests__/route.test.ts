@@ -89,6 +89,8 @@ describe("POST /v1/events", () => {
         event_time: Date.parse(purchase.event_time),
         user_id: "0912345678",
         anonymous_id: null,
+        email: null,
+        phone: null,
         app_id: "order-service",
         attributes: purchase.attributes,
       },
@@ -120,6 +122,23 @@ describe("POST /v1/events", () => {
   it("rejects an event with neither user_id nor anonymous_id", async () => {
     expect(await rejection({ ...purchase, user_id: undefined })).toBe("user_id or anonymous_id is required");
     expect(await rejection({ ...purchase, user_id: "  " })).toBe("user_id or anonymous_id is required");
+  });
+
+  it("forwards email and phone as sent, trimmed, for event ingestion to normalize", async () => {
+    const result = await post({
+      events: [{ ...purchase, email: " Ann.Lee+promo@Example.COM ", phone: "not a phone" }, purchase],
+    });
+
+    expect(result.status).toBe(200);
+    expect(published()).toMatchObject([
+      { email: "Ann.Lee+promo@Example.COM", phone: "not a phone" },
+      { email: null, phone: null },
+    ]);
+  });
+
+  it("rejects an email or a phone that is not text", async () => {
+    expect(await rejection({ ...purchase, email: 42 })).toBe("email must be text");
+    expect(await rejection({ ...purchase, phone: ["0912345678"] })).toBe("phone must be text");
   });
 
   it("rejects attributes that are not a JSON object", async () => {

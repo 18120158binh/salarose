@@ -4,11 +4,19 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.flink.api.common.functions.DefaultOpenContext;
 import org.apache.flink.api.common.functions.RuntimeContext;
 import org.apache.flink.api.common.functions.util.ListCollector;
+import org.apache.flink.metrics.Counter;
+import org.apache.flink.metrics.MetricGroup;
+import org.apache.flink.metrics.SimpleCounter;
+import org.apache.flink.metrics.groups.OperatorIOMetricGroup;
+import org.apache.flink.metrics.groups.OperatorMetricGroup;
+import org.apache.flink.metrics.groups.UnregisteredMetricsGroup;
 import org.apache.flink.runtime.metrics.groups.UnregisteredMetricGroups;
 import org.apache.flink.streaming.api.TimerService;
 import org.apache.flink.streaming.api.functions.ProcessFunction;
@@ -69,6 +77,41 @@ class ParseApiEventTest {
     }
 
     @Test
+    void anEmailThatDoesNotFitIsDroppedAndCountedAndTheEventResolvesFromItsDevice() throws Exception {
+        RecordingMetrics metrics = new RecordingMetrics();
+        String deviceOnly = PURCHASE.replace("\"user_id\":\"0912345678\",", "").replace("a1b2c3", "d1");
+        Parsed parsed = parse(metrics, with(deviceOnly, "email", "ann.example.com"));
+
+        assertEquals(1, parsed.events().size());
+        assertEquals("d1", parsed.events().get(0).domainUserid());
+        assertEquals(1, metrics.count("type=email/droppedIdentifiers"));
+        assertEquals(0, metrics.count("type=phone/droppedIdentifiers"));
+    }
+
+    @Test
+    void aPhoneWithALetterIsDroppedAndCountedByType() throws Exception {
+        RecordingMetrics metrics = new RecordingMetrics();
+        parse(metrics, with(PURCHASE, "phone", "+84 abc 345"));
+
+        assertEquals(1, metrics.count("type=phone/droppedIdentifiers"));
+        assertEquals(0, metrics.count("type=email/droppedIdentifiers"));
+    }
+
+    @Test
+    void aPlaceholderEmailOrAValidOneCountsNothing() throws Exception {
+        RecordingMetrics metrics = new RecordingMetrics();
+        parse(metrics, with(PURCHASE, "email", "unknown"),
+            with(with(PURCHASE, "email", " Ann@Example.com "), "phone", "0912345678"));
+
+        assertEquals(0, metrics.count("type=email/droppedIdentifiers"));
+        assertEquals(0, metrics.count("type=phone/droppedIdentifiers"));
+    }
+
+    private static String with(String message, String field, String value) {
+        return "{\"" + field + "\":\"" + value + "\"," + message.substring(1);
+    }
+
+    @Test
     void anEventWithOnlyAnAnonymousIdKeepsItAsTheDevice() throws Exception {
         Parsed parsed = parse(PURCHASE.replace("\"user_id\":\"0912345678\",", ""));
 
@@ -95,13 +138,55 @@ class ParseApiEventTest {
                 .toList());
     }
 
+    /**
+     * Keeps each counter by its group path, such as
+     * {@code type=email/droppedIdentifiers}.
+     */
+    private static final class RecordingMetrics extends UnregisteredMetricsGroup implements OperatorMetricGroup {
+        private final Map<String, Counter> counters;
+        private final String path;
+
+        RecordingMetrics() {
+            this(new HashMap<>(), "");
+        }
+
+        private RecordingMetrics(Map<String, Counter> counters, String path) {
+            this.counters = counters;
+            this.path = path;
+        }
+
+        @Override
+        public MetricGroup addGroup(String key, String value) {
+            return new RecordingMetrics(counters, path + key + "=" + value + "/");
+        }
+
+        @Override
+        public Counter counter(String name) {
+            return counters.computeIfAbsent(path + name, ignored -> new SimpleCounter());
+        }
+
+        @Override
+        public OperatorIOMetricGroup getIOMetricGroup() {
+            return UnregisteredMetricsGroup.createOperatorIOMetricGroup();
+        }
+
+        long count(String name) {
+            Counter counter = counters.get(name);
+            return counter == null ? 0 : counter.getCount();
+        }
+    }
+
     private record Parsed(List<ParsedEvent> events, List<DeadLetter> deadLetters) {
     }
 
     private static Parsed parse(String... messages) throws Exception {
+        return parse(new RecordingMetrics(), messages);
+    }
+
+    private static Parsed parse(OperatorMetricGroup metrics, String... messages) throws Exception {
         List<ParsedEvent> events = new ArrayList<>();
         List<DeadLetter> deadLetters = new ArrayList<>();
-        ParseApiEvent function = open(new ParseApiEvent());
+        ParseApiEvent function = open(new ParseApiEvent(), metrics);
         for (String message : messages) {
             function.processElement(message, context(function, deadLetters), new ListCollector<>(events));
         }
@@ -109,11 +194,15 @@ class ParseApiEventTest {
     }
 
     private static <F extends ProcessFunction<?, ?>> F open(F function) throws Exception {
+        return open(function, UnregisteredMetricGroups.createUnregisteredOperatorMetricGroup());
+    }
+
+    private static <F extends ProcessFunction<?, ?>> F open(F function, OperatorMetricGroup metrics) throws Exception {
         RuntimeContext runtime = (RuntimeContext) Proxy
             .newProxyInstance(RuntimeContext.class.getClassLoader(), new Class<?>[] {RuntimeContext.class},
                 (proxy, method, args) -> {
                     if (method.getName().equals("getMetricGroup"))
-                        return UnregisteredMetricGroups.createUnregisteredOperatorMetricGroup();
+                        return metrics;
                     throw new UnsupportedOperationException(method.getName());
                 });
         function.setRuntimeContext(runtime);

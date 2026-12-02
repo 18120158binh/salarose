@@ -35,6 +35,7 @@ import com.cdp.platform.shared.models.db.IdentityGraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,6 +54,15 @@ class IdentityStitcherFunctionTest {
     @Test
     void anEventWithoutAnIdentifierSkipsTheStitcher() {
         assertFalse(IdentityStitcherFunction.hasIdentifier(event(null, null)));
+    }
+
+    @Test
+    void anEventWithOnlyANetworkUseridHasNoIdentifierAndKeepsANullCanonId() {
+        ParsedEvent cookieOnly = new ParsedEvent(null, null, "n1", 0L, 0L, null, "view_page", null, null, null, null,
+            null, null, null, null, null, "5f0c1a2e-8a51-4c4e-9d1b-1d2f3e4a5b6c");
+
+        assertFalse(IdentityStitcherFunction.hasIdentifier(cookieOnly));
+        assertNull(cookieOnly.canonId());
     }
 
     @Test

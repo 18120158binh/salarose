@@ -44,6 +44,7 @@ import com.cdp.platform.shared.db.repositories.EventVolumeTable;
 import com.cdp.platform.shared.db.repositories.IdentityGraphRepository;
 import com.cdp.platform.shared.db.repositories.UserEventCatalogRepository;
 import com.cdp.platform.shared.db.sinks.JdbcSinkOptions;
+import com.cdp.platform.shared.identity.IdentifierNormalizer;
 import com.cdp.platform.shared.models.ParsedEvent;
 import com.cdp.platform.shared.models.source.KafkaSourceConfig;
 import com.cdp.platform.shared.utils.JsonSerializationSchema;
@@ -165,7 +166,8 @@ public class EventParseJob {
         SingleOutputStreamOperator<ParsedEvent> apiStream = env
             .fromSource(apiSource, WatermarkStrategy.noWatermarks(), "Ingestion API Events")
             .uid("ingestion-api-events-source")
-            .process(new ParseApiEvent(placeholderIds, deadLetterPayloadLimit))
+            .process(new ParseApiEvent(placeholderIds, IdentifierNormalizer.fromEnvironment(placeholderIds),
+                deadLetterPayloadLimit))
             .returns(parsedType)
             .name("Parse Ingestion API Events")
             .uid("parse-api-events");

@@ -1,11 +1,11 @@
 package com.cdp.platform.jobs.eventparser.identity;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
+
+import com.cdp.platform.shared.identity.IdentifierType;
 
 /**
  * Disjoint-Set Union (DSU) / Union-Find Algorithm with Path Compression.
@@ -13,38 +13,6 @@ import java.util.UUID;
  * user IDs.
  */
 public class DisjointSetUnion {
-    /**
-     * An identifier's type. It is part of the identifier, so values of two types
-     * never name one entry, and each type derives its root from its own name.
-     * Every {@code user_id} derives the root it derived before types were added.
-     */
-    public enum IdentifierType {
-        USER_ID("user_id:", "canon:", 3), DOMAIN_USERID("domain_userid:", "canon-domain_userid:", 2);
-
-        private final String keyPrefix;
-        private final String rootPrefix;
-        private final int priority;
-
-        IdentifierType(String keyPrefix, String rootPrefix, int priority) {
-            this.keyPrefix = keyPrefix;
-            this.rootPrefix = rootPrefix;
-            this.priority = priority;
-        }
-
-        public int priority() {
-            return priority;
-        }
-
-        String key(String value) {
-            return value == null ? null : keyPrefix + value;
-        }
-
-        /** The name-based UUID of the root an identifier of this type derives. */
-        String derivedRoot(String value) {
-            return UUID.nameUUIDFromBytes((rootPrefix + value).getBytes(StandardCharsets.UTF_8)).toString();
-        }
-    }
-
     // The caller clears a full structure before an event, never during a merge.
     public static final int MAX_NODES_PER_GRAPH = 200;
 
