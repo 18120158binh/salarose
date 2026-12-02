@@ -11,6 +11,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import com.cdp.platform.shared.identity.IdentifierNormalizer;
+import com.cdp.platform.shared.identity.IdentifierNormalizer.Absent;
+import com.cdp.platform.shared.identity.IdentifierNormalizer.Normalized;
+import com.cdp.platform.shared.identity.IdentifierNormalizer.Unfit;
+import com.cdp.platform.shared.identity.IdentifierType;
 import com.cdp.platform.shared.models.imports.DatasetColumn;
 import com.cdp.platform.shared.models.imports.DatasetVersion;
 import com.cdp.platform.shared.models.imports.DatasetVersion.Kind;
@@ -63,7 +68,7 @@ final class RowValidator {
     }
 
     private final DatasetVersion version;
-    private final Contacts contacts;
+    private final IdentifierNormalizer identifiers;
     private final PlaceholderIds placeholders;
     private final Predicate<String> deleted;
     private final Instant earliest;
@@ -79,10 +84,11 @@ final class RowValidator {
      * @param startedAt
      *            when the run started, which the event time range is relative to
      */
-    RowValidator(DatasetVersion version, Contacts contacts, PlaceholderIds placeholders, Predicate<String> deleted,
+    RowValidator(DatasetVersion version, IdentifierNormalizer identifiers, PlaceholderIds placeholders,
+        Predicate<String> deleted,
         Instant startedAt, Period historyLimit, Period futureLimit) {
         this.version = version;
-        this.contacts = contacts;
+        this.identifiers = identifiers;
         this.placeholders = placeholders;
         this.deleted = deleted;
         OffsetDateTime start = startedAt.atOffset(ZoneOffset.UTC);
@@ -144,31 +150,38 @@ final class RowValidator {
 
         List<String> emails = new ArrayList<>();
         List<String> phones = new ArrayList<>();
-        int emailsDropped = 0;
-        int phonesDropped = 0;
-        for (String column : version.columnsOf(Role.EMAIL)) {
-            JsonNode value = row.values().get(column);
-            if (value == null) continue;
-            Optional<String> email = value.isTextual() ? Contacts.email(value.asText()) : Optional.empty();
-            if (email.isPresent()) {
-                emails.add(email.get());
-                data.put(column, email.get());
-            } else {
-                emailsDropped++;
-            }
-        }
-        for (String column : version.columnsOf(Role.PHONE)) {
-            JsonNode value = row.values().get(column);
-            if (value == null) continue;
-            Optional<String> phone = value.isTextual() ? contacts.phone(value.asText()) : Optional.empty();
-            if (phone.isPresent()) {
-                phones.add(phone.get());
-                data.put(column, phone.get());
-            } else {
-                phonesDropped++;
-            }
-        }
+        int emailsDropped = normalize(row, Role.EMAIL, IdentifierType.EMAIL, data, emails);
+        int phonesDropped = normalize(row, Role.PHONE, IdentifierType.PHONE, data, phones);
         return new Valid(customerKey, recordId, eventTime, data, emails, phones, emailsDropped, phonesDropped);
+    }
+
+    /**
+     * Normalizes the row's columns of one contact role by the identifiers rule
+     * (IAP-FR-08), adding each value to {@code values} and to {@code data}. A
+     * blank value or a placeholder id is absent and counts nowhere.
+     *
+     * @return the values that did not fit, which the caller counts as dropped
+     */
+    private int normalize(RawRow row, Role role, IdentifierType type, ObjectNode data, List<String> values) {
+        int dropped = 0;
+        for (String column : version.columnsOf(role)) {
+            JsonNode value = row.values().get(column);
+            if (value == null) continue;
+            if (!value.isTextual()) {
+                dropped++;
+                continue;
+            }
+            switch (identifiers.normalize(type, value.asText())) {
+                case Normalized normalized -> {
+                    values.add(normalized.value());
+                    data.put(column, normalized.value());
+                }
+                case Unfit unfit -> dropped++;
+                case Absent absent -> {
+                }
+            }
+        }
+        return dropped;
     }
 
     /**

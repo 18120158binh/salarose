@@ -11,6 +11,7 @@ import java.util.TreeMap;
 
 import com.cdp.platform.shared.batch.LockGuard;
 import com.cdp.platform.shared.batch.Tombstones;
+import com.cdp.platform.shared.identity.IdentifierNormalizer;
 import com.cdp.platform.shared.models.imports.DatasetVersion;
 import com.cdp.platform.shared.models.imports.DatasetVersion.DeliveryMode;
 import com.cdp.platform.shared.utils.JacksonMapper;
@@ -77,7 +78,7 @@ final class RunProcessor {
     private final DropZone dropZone;
     private final ApplierConfig config;
     private final Tombstones tombstones;
-    private final Contacts contacts;
+    private final IdentifierNormalizer identifiers;
     private final LockGuard lock;
 
     RunProcessor(RunStore runs, Lookups lookups, ImportStore store, DropZone dropZone, ApplierConfig config,
@@ -88,7 +89,7 @@ final class RunProcessor {
         this.dropZone = dropZone;
         this.config = config;
         this.tombstones = tombstones;
-        this.contacts = new Contacts(config.phoneCountry());
+        this.identifiers = new IdentifierNormalizer(config.placeholders(), config.phoneCountry());
         this.lock = lock;
     }
 
@@ -276,7 +277,7 @@ final class RunProcessor {
         }
         Optional<InputStream> input = dropZone.open(file.key());
         if (input.isEmpty()) throw new FileFailure(FileFailure.CHECKSUM_MISMATCH);
-        RowValidator validator = new RowValidator(version, contacts, config.placeholders(), tombstones, started,
+        RowValidator validator = new RowValidator(version, identifiers, config.placeholders(), tombstones, started,
             config.limits().historyLimit(), config.limits().futureLimit());
         try (InputStream stream = input.get()) {
             return new FileValidation(version, validator, lookupsUsed,

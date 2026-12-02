@@ -1,5 +1,5 @@
 {
-  "description": "A profile NDJSON file: emails and phones normalized or dropped while the row stays (IAP-FR-08), a repeated customer key, a deleted person, and NDJSON types (IAP-FR-06).",
+  "description": "A profile NDJSON file: emails and phones normalized by the identifiers rule or dropped while the row stays (IAP-FR-08), a repeated customer key, a deleted person, and NDJSON types (IAP-FR-06).",
   "kind": "profile",
   "columns": [
     {
