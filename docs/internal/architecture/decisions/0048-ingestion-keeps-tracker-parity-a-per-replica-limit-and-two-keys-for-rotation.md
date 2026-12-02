@@ -15,7 +15,7 @@ superseded_by: []
 Building `POST /v1/business-events` left three choices that the [data ingestion API contract](../../features/data-ingestion-api.md) did not settle. The code took the first option of each:
 
 1. The API checks a business event's kind and item key, not whether its catalog entry is `active`.
-2. The rate limit of a source key is counted in each `studio` process's memory ([DIA-KI-03](../../known-issues/features/data-ingestion-api.md#dia-ki-03-the-rate-limit-is-counted-per-app-process)). With N replicas, a key gets N times its limit.
+2. The rate limit of a source key is counted in each `studio` process's memory ([DIA-NFR-02](../../features/data-ingestion-api.md#non-functional-requirements)). With N replicas, a key gets N times its limit.
 3. An app id holds at most one key that is not revoked. A unique index on `ingestion_source_keys` enforces it. Rotating means revoke, then create, and the sender fails with `401` until it has the new key.
 
 A fourth choice, whether the API stays inside `studio` or moves to its own service, sets infrastructure cost, so it is the owner's and stays open.
