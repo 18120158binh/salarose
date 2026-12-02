@@ -1,8 +1,8 @@
 ---
 title: CDP agent known issues
 contract: ../../features/cdp-agent.md
-updated: 2026-11-17
-verified_at: 9b4dcc8
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # CDP agent known issues

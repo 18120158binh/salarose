@@ -1,8 +1,8 @@
 ---
 title: Journey execution known issues
 contract: ../../architecture/components/journey-execution.md
-updated: 2026-11-18
-verified_at: 0db371f8
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Journey execution known issues

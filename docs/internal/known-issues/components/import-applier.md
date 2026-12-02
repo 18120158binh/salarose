@@ -1,8 +1,8 @@
 ---
 title: Import applier known issues
 contract: ../../architecture/components/import-applier.md
-updated: 2026-11-17
-verified_at: f26a93a
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Import applier known issues

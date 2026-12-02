@@ -1,8 +1,8 @@
 ---
 title: Data import known issues
 contract: ../../features/data-import.md
-updated: 2026-11-17
-verified_at: 7e88968c
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Data import known issues

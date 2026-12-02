@@ -1,8 +1,8 @@
 ---
 title: Traffic simulator known issues
 contract: ../../features/traffic-simulator.md
-updated: 2026-11-08
-verified_at: 510de68b
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Traffic simulator known issues
@@ -26,7 +26,7 @@ Python paths are relative to `simulator/cdp_sim/`. This version builds smoke, lo
 
 - **Symptom.** The report's `storage` field holds `AccessDenied`. The pod log holds the only copy, and the log goes when Kubernetes deletes the Job.
 - **Evidence.** Runs `20261107t125904-8d8367` and `20261107t130341-c2d420` got `AccessDenied` on `s3:PutObject` for `sim-reports/<run id>.json` as `assumed-role/cdp-free-plan-node`.
-- **Cause.** The node role `cdp-free-plan-node` in AWS still allows `s3:PutObject` only under `flink/`. This branch adds a statement to its inline policy in `infra/aws-free-plan/terraform/base.tf` that allows `s3:GetObject` and `s3:PutObject` on `${aws_s3_bucket.flink.arn}/sim-reports/*`. Nobody has applied it yet.
+- **Cause.** The node role `cdp-free-plan-node` in AWS still allows `s3:PutObject` only under `flink/`. The inline policy in `infra/aws-free-plan/terraform/base.tf` (line 94) allows `s3:GetObject` and `s3:PutObject` on `${aws_s3_bucket.flink.arn}/sim-reports/*`, but nothing in the repository shows it was applied. Only AWS, or a smoke run on the cluster, can show the fix.
 - **Fix direction.** Apply the Terraform change, then run smoke and check that the report's `storage` field names the S3 object.
 
 ## SIM-KI-07. Two runs that change fixtures at the same time can change each other's verdicts
