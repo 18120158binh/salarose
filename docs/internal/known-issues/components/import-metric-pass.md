@@ -11,19 +11,19 @@ The pass is built: the CronJob `import-metric-pass` in `infra/k8s/apps/import-me
 
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
-| IMP-KI-01 | Risk | The metric SQL and the pass's speed have never run against a Postgres | IMP-FR-05, IMP-FR-06, IMP-NFR-01, IMP-NFR-02 |
+| IMP-KI-01 | Risk | The pass's speed and WAL have never been measured on a Postgres | IMP-FR-05, IMP-FR-06, IMP-NFR-01, IMP-NFR-02 |
 | IMP-KI-02 | Risk | No database role keeps other writers out of `customer_attributes` | IMP-FR-15 |
 | IMP-KI-03 | Risk | A backfill holds every changed row in memory | IMP-NFR-01 |
 | IMP-KI-04 | Minor | `wal_bytes` leaves out the foreign-key trigger's and the commit's WAL | IMP-FR-14, IMP-NFR-02 |
 | IMP-KI-05 | Minor | Pauses reach the pass's row only when the pass ends | IMP-FR-14 |
 | IMP-KI-06 | Risk | The pass reads the import store from a Postgres cluster, not the lakehouse | IMP-FR-03, IMP-FR-22 |
 
-## IMP-KI-01. The metric SQL and the pass's speed have never run against a Postgres
+## IMP-KI-01. The pass's speed and WAL have never been measured on a Postgres
 
-- **Symptom.** None seen yet. A statement that Postgres refuses would fail every night's pass with the error's class as its reason.
-- **Cause.** `EventMetricQuery` builds one grouped query per event dataset, and `PostgresImportSnapshot` and `PostgresPassLedger` run it and the writes. The unit tests check the SQL text, the parameter order, and the pass's logic over in-memory stores. No test starts a Postgres, and the CI job `test-migrations.sh` checks only the schema.
-- **Evidence.** Read from the code and the tests at `8e9b5a0`. Not run: the PR's host had no container runtime.
-- **Fix direction.** Run the pass once on a staging copy, which also gives the measured `wal_bytes` and duration that IMP-NFR-01 and IMP-NFR-02 ask for, and add a Postgres-backed test of the metric SQL to the CI job that already starts one.
+- **Symptom.** None seen yet. A pass that writes more WAL or runs longer than IMP-NFR-01 and IMP-NFR-02 allow would show up only on the cluster.
+- **Cause.** The CI job `event-processor` runs the metric SQL, the ledger, and the snapshot against a migrated Postgres, with seeded rows, and checks their results. No run has measured a full night's pass on production-sized data.
+- **Evidence.** `PostgresPassLedgerTest` and `PostgresImportSnapshotTest`. No staging run is recorded.
+- **Fix direction.** Run the pass once on a staging copy, and record the measured `wal_bytes` and duration that IMP-NFR-01 and IMP-NFR-02 ask for.
 
 ## IMP-KI-02. No database role keeps other writers out of `customer_attributes`
 

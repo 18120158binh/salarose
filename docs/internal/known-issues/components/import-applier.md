@@ -13,7 +13,6 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Th
 |---|---|---|---|
 | IAP-KI-02 | Blocking | Tombstones and the 365-day `pii_access_log` deletion are not run | IAP-FR-19, IAP-FR-22 |
 | IAP-KI-04 | Risk | An error while validating retries at every start instead of failing the run | IAP-FR-02 |
-| IAP-KI-05 | Minor | The applier's SQL has no test against Postgres | IAP-FR-03, IAP-FR-04, IAP-FR-23, IAP-FR-24 |
 | IAP-KI-06 | Risk | The import store is a Postgres cluster, not the lakehouse | IAP-FR-26, IAP-FR-27, IAP-NFR-06 |
 | IAP-KI-07 | Risk | The record cap counts the whole store at 5 million, not each file at 100 million | IAP-NFR-03 |
 
@@ -29,12 +28,6 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Th
 - **Cause.** `RunProcessor` calls `RunStore.abandon` on any error while a run validates. A re-derive reads and writes while it validates, so an import store error during a re-derive takes the same path. The contract's run states have no transition from `validating` to `failed`, so the applier treats such an error like a crash. `ImportApplierMain.drain` leaves a type whose current version does not parse untaken.
 - **Evidence.** Read from the code.
 - **Fix direction.** The contract needs to say whether an error while validating fails the run. That is an open question for the owner.
-
-## IAP-KI-05. The applier's SQL has no test against Postgres
-
-- **Symptom.** The conditional updates, recovery, expiry, the last-snapshot query, and the applier lock in `jobs/importapplier/PostgresRunStore.java`, `PostgresLookups.java`, and `LockGuard.java`, and the upserts, removals, snapshot keep table, and commit marker in `PostgresImportStore.java`, run only against a real database. The Maven tests cover the queue order, validation, the decision, the report, and the apply rules, recovery, and re-derive over in-memory stores (`ApplyTest`), not these statements.
-- **Cause.** The `event-processor` CI job has no Postgres.
-- **Evidence.** Read from the tests.
 
 ## IAP-KI-06. The import store is a Postgres cluster, not the lakehouse
 
