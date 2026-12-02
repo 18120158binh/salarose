@@ -11,19 +11,9 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
-| REC-KI-02 | Risk | No job takes a scheduled savepoint | REC-FR-02, REC-NFR-04 |
 | REC-KI-03 | Risk | Savepoints sit in an unversioned bucket | REC-FR-04, REC-FR-11 |
 | REC-KI-05 | Risk | No copy of the raw events outlives Kafka's retention | REC-FR-08, REC-FR-13, REC-FR-14, REC-FR-15, REC-NFR-03 |
 | REC-KI-06 | Risk | No deploy checks the age of the last completed checkpoint before it rolls | REC-FR-12 |
-
-## REC-KI-02. No job takes a scheduled savepoint
-
-- **Symptom.** Savepoints exist only from upgrades, which `upgradeMode: savepoint` takes on each deploy, and by hand. A job that runs for a week without a deploy has a savepoint a week old.
-- **Cause.** No manifest sets the operator's periodic savepoint interval or savepoint history settings.
-- **Evidence.** Read from `infra/k8s/apps/flink-*/` and `infra/k8s/platform/flink-operator.yaml` at `a29730c`.
-- **Fix direction.** Set a daily periodic savepoint and a history age of 7 days per job (REC-FR-04), and alert when a job has no new scheduled savepoint for more than 26 hours (REC-NFR-04).
-
-Tracked in #107.
 
 ## REC-KI-03. Savepoints sit in an unversioned bucket
 

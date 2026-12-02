@@ -19,6 +19,12 @@ spec:
     # Keep the latest checkpoint when a job is cancelled, so it can start from it (REC-FR-01). Flink 2.2 defaults
     # to NO_EXTERNALIZED_CHECKPOINTS.
     execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
+    # A savepoint a day on the operator's schedule (REC-FR-02), and 7 days of them (REC-FR-04). The history count
+    # also holds upgrade savepoints, so it is set above a week of daily and deploy savepoints, leaving the age to bind.
+    # The operator cleans up the FlinkStateSnapshot resources, not the savepoint data.
+    kubernetes.operator.periodic.savepoint.interval: 1d
+    kubernetes.operator.savepoint.history.max.age: 7d
+    kubernetes.operator.savepoint.history.max.count: "30"
     high-availability.type: kubernetes
     # The operator makes the CPU request equal to the limit unless these factors raise the limit.
     kubernetes.jobmanager.cpu.limit-factor: "4"

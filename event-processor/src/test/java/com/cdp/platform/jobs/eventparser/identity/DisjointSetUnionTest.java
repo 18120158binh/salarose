@@ -3,8 +3,8 @@ package com.cdp.platform.jobs.eventparser.identity;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
-import static com.cdp.platform.jobs.eventparser.identity.DisjointSetUnion.IdentifierType.DOMAIN_USERID;
-import static com.cdp.platform.jobs.eventparser.identity.DisjointSetUnion.IdentifierType.USER_ID;
+import static com.cdp.platform.shared.identity.IdentifierType.DOMAIN_USERID;
+import static com.cdp.platform.shared.identity.IdentifierType.USER_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;

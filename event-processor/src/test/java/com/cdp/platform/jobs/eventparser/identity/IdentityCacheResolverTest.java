@@ -13,8 +13,8 @@ import com.cdp.platform.jobs.eventparser.identity.IdentityCacheResolver.Resoluti
 import com.cdp.platform.shared.db.repositories.IdentityGraphRepository.StoredRows;
 import com.cdp.platform.shared.models.db.IdentityGraph;
 
-import static com.cdp.platform.jobs.eventparser.identity.DisjointSetUnion.IdentifierType.DOMAIN_USERID;
-import static com.cdp.platform.jobs.eventparser.identity.DisjointSetUnion.IdentifierType.USER_ID;
+import static com.cdp.platform.shared.identity.IdentifierType.DOMAIN_USERID;
+import static com.cdp.platform.shared.identity.IdentifierType.USER_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
