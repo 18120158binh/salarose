@@ -10,7 +10,7 @@ superseded_by: []
 
 # 0060. Store the identity graph in Postgres and cache it in the stitcher
 
-> Proposed. Every recommendation below is the lead's proposal, pending the owner. Only the owner decision on phone numbers in [Context](#context) is accepted.
+> Proposed. Every recommendation below is the lead's proposal, pending the owner. The owner decision on phone numbers in [Context](#context) was given to the lead, and accepting this record confirms it.
 
 ## Context
 
@@ -29,7 +29,7 @@ The contract asks for things this design cannot give:
 
 Five questions decide the storage. They follow, each with its options and one recommendation.
 
-**Owner decision, accepted on 2026-12-02.** Phone numbers are normalized by the [identifiers](../components/identity/identifiers.md#normalize-an-identifier) rules: the country code of the default country is prefixed, and the length is checked against the E.164 maximum of 15 digits. No phone library decides whether a number is valid. This overrides the phone rule of IAP-FR-08 in the [import applier](../components/import-applier.md), which reads validity from the phone library. Aligning the import applier is a separate change. The graph stores phone numbers in this one form, so every source that hands it a phone must give the same value (IDN-NFR-02).
+**Owner decision on phone numbers.** The owner decided on 2026-12-02 (given to the lead; confirmed when the owner accepts this record) that phone numbers are normalized by the [identifiers](../components/identity/identifiers.md#normalize-an-identifier) rules: the country code of the default country is prefixed, and the length is checked against the E.164 maximum of 15 digits. No phone library decides whether a number is valid. This overrides the phone rule of IAP-FR-08 in the [import applier](../components/import-applier.md), which reads validity from the phone library. Aligning the import applier is a separate change. The graph stores phone numbers in this one form, so every source that hands it a phone must give the same value (IDN-NFR-02).
 
 ## Decision
 
