@@ -1,7 +1,7 @@
 ---
 title: State recovery known issues
 contract: ../../architecture/components/state-recovery.md
-updated: 2026-11-17
+updated: 2026-12-02
 verified_at: a29730c
 ---
 
@@ -11,20 +11,10 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 
 | Id | Severity | Issue | Breaks |
 |---|---|---|---|
-| REC-KI-01 | Risk | Nothing in the repo retains checkpoints when a job is cancelled | REC-FR-01 |
 | REC-KI-02 | Risk | No job takes a scheduled savepoint | REC-FR-02, REC-NFR-04 |
 | REC-KI-03 | Risk | Savepoints sit in an unversioned bucket | REC-FR-04, REC-FR-11 |
 | REC-KI-05 | Risk | No copy of the raw events outlives Kafka's retention | REC-FR-08, REC-FR-13, REC-FR-14, REC-FR-15, REC-NFR-03 |
 | REC-KI-06 | Risk | No deploy checks the age of the last completed checkpoint before it rolls | REC-FR-12 |
-
-## REC-KI-01. Nothing in the repo retains checkpoints when a job is cancelled
-
-- **Symptom.** A job cancelled without a savepoint may leave no checkpoint to start from.
-- **Cause.** The job manifests set `execution.checkpointing.dir` and `execution.checkpointing.savepoint-dir` per job, and `common.yaml` sets RocksDB and incremental checkpoints, but no file sets `execution.checkpointing.externalized-checkpoint-retention`. The operator's values in `infra/k8s/platform/flink-operator.yaml` set none either. The effective value is then Flink's or the operator's default.
-- **Evidence.** Read from the manifests at `a29730c`. The default in force on the cluster is inferred, not checked.
-- **Fix direction.** Set the retention to retain on cancellation in `common.yaml`, and check it on the cluster's job configuration.
-
-Tracked in #106.
 
 ## REC-KI-02. No job takes a scheduled savepoint
 

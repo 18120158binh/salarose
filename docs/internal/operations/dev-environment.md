@@ -213,7 +213,7 @@ The design estimated $15 to $30. Either way it is far below the six-node cluster
 | Risk | Effect | Mitigation |
 |---|---|---|
 | ARM images | ARM instances such as `t4g` and `m7g` cost about 20% less, but every image must build for ARM, and the OpenSnowcat collector image may not support it. | The builder checks every image and chooses ARM or x86 ([left to the builder](#left-to-the-builder)). |
-| Spot reclaim | Service stops for minutes. The Flink jobs resume from their last checkpoint, not a stop savepoint. | Checkpoints in S3 and retained on cancel ([state recovery](../architecture/components/state-recovery.md)). Nothing retains them on cancel yet: REC-KI-01, #106. |
+| Spot reclaim | Service stops for minutes. The Flink jobs resume from their last checkpoint, not a stop savepoint. | Checkpoints in S3 and retained on cancel ([state recovery](../architecture/components/state-recovery.md)). |
 | Spot capacity shortage | The start command cannot get a node in the volume's zone. | The builder decides how the start command handles it. |
 | CDC slots while stopped | Postgres keeps WAL for each slot while Flink is down. | Postgres stops with the node, and nothing writes while it is stopped, so little WAL builds up. |
 | A failure of the idle stop | The node runs and bills until someone notices. | The independent cap of DEV-FR-14, and the Budgets alert. |

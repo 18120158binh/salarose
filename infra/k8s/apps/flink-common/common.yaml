@@ -16,6 +16,9 @@ spec:
     taskmanager.numberOfTaskSlots: "1"
     state.backend.type: rocksdb
     execution.checkpointing.incremental: "true"
+    # Keep the latest checkpoint when a job is cancelled, so it can start from it (REC-FR-01). Flink 2.2 defaults
+    # to NO_EXTERNALIZED_CHECKPOINTS.
+    execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
     high-availability.type: kubernetes
     # The operator makes the CPU request equal to the limit unless these factors raise the limit.
     kubernetes.jobmanager.cpu.limit-factor: "4"

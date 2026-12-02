@@ -79,6 +79,13 @@ jobs:
           yq -e "select(.kind == \"ConfigMap\" and .metadata.name == \"$cm\") | .data[\"schema.sql\"]" /tmp/all.yaml >/dev/null
           [[ $(yq -e "$job | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" /tmp/all.yaml) == 1 ]]
 
+      # Every Flink job retains its checkpoints when cancelled (REC-FR-01).
+      - name: Check checkpoint retention
+        run: |
+          missing=$(yq -N 'select(.kind == "FlinkDeployment" and .spec.flinkConfiguration["execution.checkpointing.externalized-checkpoint-retention"] != "RETAIN_ON_CANCELLATION") | .metadata.name' /tmp/all.yaml)
+          [[ -z $missing ]] || { echo "no RETAIN_ON_CANCELLATION in: $missing" >&2; exit 1; }
+          (( $(yq -N 'select(.kind == "FlinkDeployment") | .metadata.name' /tmp/all.yaml | wc -l) >= 5 )) || { echo "fewer than 5 FlinkDeployments rendered" >&2; exit 1; }
+
   flink-ui-gateway:
     runs-on: ubuntu-latest
     steps:
