@@ -46,6 +46,21 @@ The shade plugin writes `event-processor/dependency-reduced-pom.xml` on every pa
 
 A first deploy creates the database from the migrations, starts every job without a savepoint, and needs none of the notes below. They describe changes between versions for a deployment that already runs. A note older than [Schema migrations on every sync](#schema-migrations-on-every-sync) may give SQL to run by hand. From that note on, a schema change ships as a migration, and its note says only what the migration changes and whether it is an expand or a contract step.
 
+### The ingestion service and its /v1 route
+
+The data ingestion service ([decision 0057](../architecture/decisions/0057-run-the-data-ingestion-api-as-its-own-service.md)) takes over every `/v1` route on studio's host. Its directory, `infra/k8s/apps/web/ingest`, holds the Deployment, the Service, and an Ingress for `/v1` on studio's host. The Ingress sits one sync wave after the Deployment, so Argo CD routes `/v1` to the service only once its pods are ready. Studio keeps its own `/v1` handlers, which serve again whenever the route is removed. A later release removes them, once the route has been checked live.
+
+1. Rerun `infra/aws-free-plan/bootstrap-cluster.sh` so the secret `cdp-pg-ingest` exists, and apply Terraform so ECR has `cdp/ingest`.
+2. Sync. CloudNativePG creates the role `ingest` apart from the sync, so the migration Job can run V0009 before the role exists and fail the sync, with the previous release still running. Once `kubectl -n cdp get cluster cdp-pg -o jsonpath='{.status.managedRolesStatus}'` lists `ingest` as reconciled, sync again.
+3. In one overlay commit, add `../../apps/web/ingest` and an `images` entry for `cdp/ingest`. Run `build-images` with `ingest` to build its first tag. If the pods never become ready, the sync stops before the Ingress, and studio keeps serving `/v1`. That fallback holds only until the Ingress exists. After that, an ingest outage returns `503` on `/v1`, and studio serves it again only once step 5 removes the route.
+4. Check the route live:
+   - `kubectl -n cdp get ingress ingest` shows studio's host with the path `/v1`.
+   - Without a key, `curl -si -X POST https://studio.<IP_DASHED>.sslip.io/v1/events -d '{}'` returns `401`, and `kubectl -n cdp logs deploy/ingest` shows the request. Studio's log does not.
+   - With a source key, a small batch to `/v1/events` returns `200`, and its records reach `ingestion-api-events`. `GET /v1/imports/<run_id>` answers for a run of that key.
+   - Pages on studio's host other than `/v1`, such as `/login`, still reach studio.
+   - `kubectl -n cdp rollout restart deploy/ingest` under a steady stream of requests fails none of them.
+5. To roll back, remove `../../apps/web/ingest` from the overlay. Removing it deletes the Ingress, and studio serves `/v1` again.
+
 ### Readers off identity_graph
 
 Profile lookups in the customer decision and outbox jobs, the import applier's match rate, the segment membership pass, and studio's customer lookup now read `identity_identifiers`. The event parse job no longer writes `identity_graph`. The table and its indexes stay until a later migration drops them; this release adds no migration. Deploy it after [Stitching through the identity graph](#stitching-through-the-identity-graph), so the graph tables already hold the identifiers.

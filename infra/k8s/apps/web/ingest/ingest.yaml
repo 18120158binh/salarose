@@ -84,3 +84,32 @@ spec:
               memory: 128Mi
             limits:
               memory: 256Mi
+---
+# Routes /v1 on studio's host to this service (decision 0057), so senders keep their URL. A second Ingress for the same
+# host, not a path on studio's: the route exists only where this service is deployed, and its later wave applies it
+# only after the Deployment above is healthy, so a sync whose ingest pods never become ready leaves /v1 on studio.
+# Traefik picks the longer rule, so /v1 wins over studio's /. studio-tls is the certificate studio's Ingress requests.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingest
+  annotations:
+    argocd.argoproj.io/sync-wave: "24"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - studio.IP_DASHED.sslip.io
+      secretName: studio-tls
+  rules:
+    - host: studio.IP_DASHED.sslip.io
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: ingest
+                port:
+                  name: http

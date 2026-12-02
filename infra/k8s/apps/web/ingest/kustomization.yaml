@@ -1,6 +1,6 @@
-# The data ingestion API as its own service (decision 0057). No Ingress routes to it yet: studio serves every /v1
-# route until the cut-over adds the /v1 path to studio's Ingress. The aws-free-plan overlay adds this directory, with
-# the cdp/ingest image tag, in its own commit, after the secret cdp-pg-ingest exists.
+# The data ingestion API as its own service (decision 0057), with the Ingress that routes /v1 on studio's host to it.
+# The aws-free-plan overlay adds this directory, with the cdp/ingest image tag, in its own commit, after the secret
+# cdp-pg-ingest exists. Studio keeps its own /v1 handlers until that route is verified live.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: cdp
