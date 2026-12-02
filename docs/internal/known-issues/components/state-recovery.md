@@ -14,7 +14,6 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 | REC-KI-01 | Risk | Nothing in the repo retains checkpoints when a job is cancelled | REC-FR-01 |
 | REC-KI-02 | Risk | No job takes a scheduled savepoint | REC-FR-02, REC-NFR-04 |
 | REC-KI-03 | Risk | Savepoints sit in an unversioned bucket | REC-FR-04, REC-FR-11 |
-| REC-KI-04 | Risk | The CI restore test covers event parse only | REC-FR-06 |
 | REC-KI-05 | Risk | No copy of the raw events outlives Kafka's retention | REC-FR-08, REC-FR-13, REC-FR-14, REC-FR-15, REC-NFR-03 |
 | REC-KI-06 | Risk | No deploy checks the age of the last completed checkpoint before it rolls | REC-FR-12 |
 
@@ -44,15 +43,6 @@ Tracked in #107.
 - **Fix direction.** A versioned bucket, or prefix with its own lifecycle, for savepoints only, so the drop zone stays unversioned.
 
 Tracked in #108.
-
-## REC-KI-04. The CI restore test covers event parse only
-
-- **Symptom.** A change that breaks the state of customer decision, the profile writer, the state machine, or the outbox passes CI and fails at the deploy's restore.
-- **Cause.** The job `flink-restore` in `.github/workflows/pr-checks.yml` runs `event-processor/scripts/restore-check.sh`, whose entry class is fixed to `com.cdp.platform.jobs.eventparser.EventParseJob`.
-- **Evidence.** Read from the workflow and the script at `a29730c`.
-- **Fix direction.** Run the same check for every job with state, each restoring its own production savepoint.
-
-Tracked in #109.
 
 ## REC-KI-05. No copy of the raw events outlives Kafka's retention
 
