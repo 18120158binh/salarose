@@ -2,7 +2,9 @@ package com.cdp.platform.jobs.eventparser.identity;
 
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,50 +15,64 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.apache.flink.api.common.functions.OpenContext;
+import org.apache.flink.api.common.state.BroadcastState;
 import org.apache.flink.api.common.state.ListState;
 import org.apache.flink.api.common.state.ListStateDescriptor;
 import org.apache.flink.api.common.state.MapState;
 import org.apache.flink.api.common.state.MapStateDescriptor;
-import org.apache.flink.api.common.state.StateTtlConfig;
+import org.apache.flink.api.common.state.ReadOnlyBroadcastState;
 import org.apache.flink.api.common.state.ValueState;
 import org.apache.flink.api.common.state.ValueStateDescriptor;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.api.common.typeinfo.Types;
-import org.apache.flink.metrics.Counter;
-import org.apache.flink.streaming.api.functions.KeyedProcessFunction;
+import org.apache.flink.api.java.tuple.Tuple2;
+import org.apache.flink.streaming.api.functions.co.KeyedBroadcastProcessFunction;
 import org.apache.flink.util.Collector;
 import org.apache.flink.util.OutputTag;
 
-import com.cdp.platform.jobs.eventparser.identity.IdentityCacheResolver.MappingLookup;
-import com.cdp.platform.jobs.eventparser.identity.IdentityCacheResolver.Resolution;
+import com.cdp.platform.jobs.eventparser.identity.IdentityGraph.Resolution;
 import com.cdp.platform.shared.config.DatabaseConfig;
 import com.cdp.platform.shared.db.repositories.IdentityGraphRepository;
-import com.cdp.platform.shared.db.repositories.IdentityGraphRepository.StoredRows;
+import com.cdp.platform.shared.identity.Identifier;
+import com.cdp.platform.shared.identity.IdentifierType;
+import com.cdp.platform.shared.identity.MergeRecord;
+import com.cdp.platform.shared.identity.MergeRecordSchema;
 import com.cdp.platform.shared.models.ParsedEvent;
-import com.cdp.platform.shared.models.db.IdentityGraph;
+import com.cdp.platform.shared.models.db.IdentityGraphRow;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Stateful stream transformation function that stitches user identities across
- * incoming tracking events into a single canonical ID.
+ * Resolves each event's {@code canon_id} through the identity graph (decision
+ * 0060). A device caches its live root and the identifiers it resolved into
+ * it, and the merges read back from {@code identity-merges} move that root to
+ * its winner.
  */
-public class IdentityStitcherFunction extends KeyedProcessFunction<String, ParsedEvent, ParsedEvent> {
+public class IdentityStitcherFunction
+    extends
+        KeyedBroadcastProcessFunction<String, ParsedEvent, MergeRecord, ParsedEvent> {
 
     /**
      * The {@code identity_graph} row of each event with a {@code domain_userid}
-     * whose {@code canon_id} the stitcher kept.
+     * whose resolution can change the row.
      */
-    public static final OutputTag<IdentityGraph> DEVICE_MAPPINGS = new OutputTag<>("identity-graph-rows",
-        TypeInformation.of(IdentityGraph.class));
+    public static final OutputTag<IdentityGraphRow> DEVICE_MAPPINGS = new OutputTag<>("identity-graph-rows",
+        TypeInformation.of(IdentityGraphRow.class));
+
+    /** Each merge the graph recorded or found recorded for a replayed event. */
+    public static final OutputTag<MergeRecord> MERGES = new OutputTag<>("identity-merges", MergeRecordSchema.TYPE);
+
+    /** Retired root to its winner and the merge's {@code merged_at} in millis. */
+    public static final MapStateDescriptor<String, Tuple2<String, Long>> RETIRED_ROOTS = new MapStateDescriptor<>(
+        "identity-retired-roots", Types.STRING, Types.TUPLE(Types.STRING, Types.LONG));
 
     private static final long serialVersionUID = 1L;
     private static final Logger LOG = LoggerFactory.getLogger(IdentityStitcherFunction.class);
-    // Each device's structure as one value, as earlier versions kept it. A
-    // device's first event moves it to the states below.
-    private static final String VALUE_STATE_NAME = "identity-dsu-state";
-    /** IDS-NFR-03: a device's state expires this long after its last write. */
+    /**
+     * IDS-NFR-03: a device's cache expires this long after its last event. The
+     * broadcast keeps a merge as long.
+     */
     static final Duration STATE_TTL = Duration.ofDays(7);
     // A device's expiry timer fires on the first hour boundary after it is due,
     // so that a busy device moves its timer at most once an hour.
@@ -66,43 +82,27 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
     private static final long MAX_POLL_DELAY_MS = 50;
     private static final int MAX_READS_IN_FLIGHT = 100;
 
-    /**
-     * How often a device whose set holds a user checks the user's rows by default.
-     */
-    public static final Duration DEFAULT_RECHECK_INTERVAL = Duration.ofMinutes(1);
-
     private final DatabaseConfig database;
-    private final Duration recheckInterval;
-    private transient ValueState<DisjointSetUnion> valueState;
-    private transient MapState<String, String> parentLinks;
-    private transient MapState<String, Integer> rootPriorities;
-    private transient ValueState<Integer> entryCount;
+    private transient ValueState<String> cachedRoot;
+    // Keys are type:value.
+    private transient MapState<String, Boolean> cachedIdentifiers;
     private transient ValueState<Long> writtenAt;
-    // When the device last read identity_graph, for IDS-FR-10.
-    private transient ValueState<Long> checkedAt;
     // The events of a key that wait for its read, oldest first. They are in state,
     // so a restart reads again for the first of them.
     private transient ListState<ParsedEvent> pendingEvents;
     private transient Map<String, InFlight> readsInFlight;
     private transient Executor lookupExecutor;
     private transient ExecutorService lookupThreads;
-    private transient IdentityGraphRepository identityRepository;
-    private transient Counter clearedStructures;
-
-    public IdentityStitcherFunction(DatabaseConfig database) {
-        this(database, DEFAULT_RECHECK_INTERVAL);
-    }
+    private transient IdentityGraphRepository pool;
+    private transient IdentityGraph graph;
+    private transient RefusedMerges refusedMerges;
 
     /**
      * @param database
-     *            the primary whose {@code identity_graph} the lookups read
-     * @param recheckInterval
-     *            how long a device whose set holds a user trusts its state before
-     *            it reads the user's rows again
+     *            the primary that holds the identity graph
      */
-    public IdentityStitcherFunction(DatabaseConfig database, Duration recheckInterval) {
+    public IdentityStitcherFunction(DatabaseConfig database) {
         this.database = database;
-        this.recheckInterval = recheckInterval;
     }
 
     /**
@@ -124,35 +124,22 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
     @Override
     public void open(OpenContext openContext) throws Exception {
         super.open(openContext);
-
-        StateTtlConfig ttlConfig = StateTtlConfig
-            .newBuilder(STATE_TTL)
-            .setUpdateType(StateTtlConfig.UpdateType.OnCreateAndWrite)
-            .setStateVisibility(StateTtlConfig.StateVisibility.NeverReturnExpired)
-            .build();
-
-        ValueStateDescriptor<DisjointSetUnion> valueDescriptor = new ValueStateDescriptor<>(VALUE_STATE_NAME,
-            DisjointSetUnionSerializer.INSTANCE);
-        valueDescriptor.enableTimeToLive(ttlConfig);
-
-        valueState = getRuntimeContext().getState(valueDescriptor);
-        parentLinks = getRuntimeContext()
-            .getMapState(new MapStateDescriptor<>("identity-parent-links", Types.STRING, Types.STRING));
-        rootPriorities = getRuntimeContext()
-            .getMapState(new MapStateDescriptor<>("identity-root-priorities", Types.STRING, Types.INT));
-        entryCount = getRuntimeContext().getState(new ValueStateDescriptor<>("identity-entry-count", Types.INT));
+        cachedRoot = getRuntimeContext().getState(new ValueStateDescriptor<>("identity-cached-root", Types.STRING));
+        cachedIdentifiers = getRuntimeContext()
+            .getMapState(new MapStateDescriptor<>("identity-cached-identifiers", Types.STRING, Types.BOOLEAN));
         writtenAt = getRuntimeContext().getState(new ValueStateDescriptor<>("identity-written-at", Types.LONG));
-        checkedAt = getRuntimeContext().getState(new ValueStateDescriptor<>("identity-checked-at", Types.LONG));
         pendingEvents = getRuntimeContext()
             .getListState(new ListStateDescriptor<>("identity-pending-events", TypeInformation.of(ParsedEvent.class)));
-        identityRepository = openIdentityRepository();
+        pool = openIdentityRepository();
+        graph = new IdentityGraph(openGraphStore(), Instant::now);
         lookupExecutor = openLookupExecutor();
         readsInFlight = new HashMap<>();
-        clearedStructures = getRuntimeContext().getMetricGroup().counter("identityStructuresCleared");
+        refusedMerges = new RefusedMerges(getRuntimeContext().getMetricGroup());
     }
 
     @Override
-    public void processElement(ParsedEvent value, Context context, Collector<ParsedEvent> out) throws Exception {
+    public void processElement(ParsedEvent value, ReadOnlyContext context, Collector<ParsedEvent> out)
+        throws Exception {
         // A key's events keep their order: while one waits for its read, the ones
         // after it wait too.
         if (pendingEvents.get().iterator().hasNext()) {
@@ -160,6 +147,22 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
             return;
         }
         if (!publishOrRead(value, null, context, out)) pendingEvents.add(value);
+    }
+
+    @Override
+    public void processBroadcastElement(MergeRecord record, Context context, Collector<ParsedEvent> out)
+        throws Exception {
+        BroadcastState<String, Tuple2<String, Long>> retired = context.getBroadcastState(RETIRED_ROOTS);
+        long oldest = context.currentProcessingTime() - STATE_TTL.toMillis();
+        List<String> expired = new ArrayList<>();
+        for (Map.Entry<String, Tuple2<String, Long>> entry : retired.entries()) {
+            if (entry.getValue().f1 < oldest) expired.add(entry.getKey());
+        }
+        for (String root : expired) {
+            retired.remove(root);
+        }
+        long mergedAt = record.mergedAt().toEpochMilli();
+        if (mergedAt >= oldest) retired.put(record.retiredCanonId(), Tuple2.of(record.winningCanonId(), mergedAt));
     }
 
     @Override
@@ -190,7 +193,8 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
      * Publishes the key's waiting events in order, the first with the read that
      * completed for it, until one needs a read of its own.
      */
-    private void publishPending(InFlight completed, Context context, Collector<ParsedEvent> out) throws Exception {
+    private void publishPending(InFlight completed, ReadOnlyContext context, Collector<ParsedEvent> out)
+        throws Exception {
         List<ParsedEvent> waiting = new ArrayList<>();
         pendingEvents.get().forEach(waiting::add);
         InFlight read = completed;
@@ -205,27 +209,34 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
     }
 
     /**
-     * Resolves and publishes one event, or starts the read it needs and returns
-     * false. A read that is already complete is used at once.
+     * Resolves and publishes one event, or starts the graph resolution it needs
+     * and returns false. A resolution that is already complete is used at once.
      */
-    private boolean publishOrRead(ParsedEvent value, InFlight completed, Context context, Collector<ParsedEvent> out)
-        throws Exception {
-        String domainUserid = value.domainUserid();
-        String userId = value.userId();
-
-        // Only a device keeps a structure. An event without one would decide the
-        // user's canon_id apart from the user's devices, so it reads identity_graph
-        // on every event instead and keeps nothing.
-        boolean device = domainUserid != null;
+    private boolean publishOrRead(ParsedEvent value, InFlight completed, ReadOnlyContext context,
+        Collector<ParsedEvent> out) throws Exception {
+        List<Identifier> identifiers = identifiersOf(value);
+        // Only a device caches its root. An event without one reads the graph on
+        // every event (decision 0012).
+        boolean device = value.domainUserid() != null;
         long now = context.timerService().currentProcessingTime();
-        DisjointSetUnion dsu = device ? deviceStructure(now, context) : new DisjointSetUnion();
+        ReadOnlyBroadcastState<String, Tuple2<String, Long>> retired = context.getBroadcastState(RETIRED_ROOTS);
+        String stored = device ? cachedRoot(now) : null;
+        String cached = stored == null ? null : live(stored, retired);
 
-        boolean recheckDue = device
-            && IdentityCacheResolver.recheckDue(dsu, domainUserid, userId, checkedAt.value(), now, recheckInterval);
-        boolean needsRead = IdentityCacheResolver.readFor(dsu, domainUserid, userId, recheckDue) != null;
-        CompletableFuture<StoredRows> read = completed == null ? null : completed.read();
-        if (read == null && needsRead) {
-            read = startRead(domainUserid, userId);
+        if (completed == null && cached != null && allCached(identifiers)) {
+            // IDS-NFR-03: the cache lives 7 days past the device's last event.
+            recordWrite(now, context);
+            if (!cached.equals(stored)) {
+                cachedRoot.update(cached);
+                context.output(DEVICE_MAPPINGS, new IdentityGraphRow(value.domainUserid(), value.userId(), cached));
+            }
+            out.collect(value.withCanonId(cached));
+            return true;
+        }
+
+        CompletableFuture<Resolution> read = completed == null ? null : completed.read();
+        if (read == null) {
+            read = startResolve(identifiers, value.eventId(), eventTime(value, now));
             if (!read.isDone()) {
                 long nextPoll = now + FIRST_POLL_DELAY_MS;
                 readsInFlight.put(context.getCurrentKey(), new InFlight(read, FIRST_POLL_DELAY_MS, nextPoll));
@@ -234,30 +245,94 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
             }
         }
 
-        Resolution resolution = IdentityCacheResolver
-            .resolve(dsu, domainUserid, userId, recheckDue, readResult(read));
-        if (resolution.clearedEntries() > 0) {
-            clearedStructures.inc();
+        Resolution resolution;
+        try {
+            resolution = read.join();
+        } catch (CompletionException failure) {
+            if (!(failure.getCause() instanceof SQLException sqlFailure)) throw failure;
+            if (sqlFailure instanceof IdentityGraph.Failed partial) {
+                partial.committed().forEach(record -> context.output(MERGES, record));
+            }
+            // IDS-FR-09: keep nothing and record no merge, so the next event reads again.
             LOG
-                .warn("Cleared the identity structure of {}: it held {} entries and the event could take it past {}",
-                    domainUserid, resolution.clearedEntries(), DisjointSetUnion.MAX_NODES_PER_GRAPH);
-        }
-        if (device && resolution.stored()) {
-            recordWrite(now, context);
-            if (needsRead) checkedAt.update(now);
-            context.output(DEVICE_MAPPINGS, new IdentityGraph(domainUserid, userId, resolution.canonId()));
+                .warn("Failed to resolve through the identity graph; the event's canon_id is not kept: {}",
+                    sqlFailure.getMessage());
+            Identifier anchor = identifiers.getFirst();
+            boolean fromCache = cached != null && cachedIdentifiers.contains(anchor.type().key(anchor.value()));
+            out.collect(value.withCanonId(fromCache ? cached : anchor.derivedRoot()));
+            return true;
         }
 
-        out.collect(value.withCanonId(resolution.canonId()));
+        resolution.merges().forEach(record -> context.output(MERGES, record));
+        resolution.republished().forEach(record -> context.output(MERGES, record));
+        resolution.refusals().forEach(refusedMerges::refused);
+        String root = live(resolution.canonId(), retired);
+        if (device) {
+            // A refused link leaves an identifier of the event in another set, so the
+            // cache would resolve it wrongly. The next event reads the graph again.
+            if (resolution.refusals().isEmpty()) cache(root, identifiers, stored, cached);
+            recordWrite(now, context);
+            context.output(DEVICE_MAPPINGS, new IdentityGraphRow(value.domainUserid(), value.userId(), root));
+        }
+        out.collect(value.withCanonId(root));
+        return true;
+    }
+
+    /** The event's identifiers, highest priority first. */
+    private static List<Identifier> identifiersOf(ParsedEvent event) {
+        List<Identifier> identifiers = new ArrayList<>(2);
+        if (event.userId() != null) identifiers.add(new Identifier(IdentifierType.USER_ID, event.userId()));
+        if (event.domainUserid() != null) {
+            identifiers.add(new Identifier(IdentifierType.DOMAIN_USERID, event.domainUserid()));
+        }
+        identifiers.sort(Comparator.comparingInt((Identifier id) -> id.type().priority()).reversed());
+        return identifiers;
+    }
+
+    private static Instant eventTime(ParsedEvent event, long now) {
+        Long millis = event.eventTimestamp() != null ? event.eventTimestamp() : event.collectorTimestamp();
+        return Instant.ofEpochMilli(millis != null ? millis : now);
+    }
+
+    /**
+     * Follows the broadcast merges from a root to one they do not retire. A root
+     * is retired once (IDG-FR-12), so the chain ends.
+     */
+    private static String live(String root, ReadOnlyBroadcastState<String, Tuple2<String, Long>> retired)
+        throws Exception {
+        String current = root;
+        for (Tuple2<String, Long> next = retired.get(current); next != null; next = retired.get(current)) {
+            current = next.f0;
+        }
+        return current;
+    }
+
+    private boolean allCached(List<Identifier> identifiers) throws Exception {
+        for (Identifier identifier : identifiers) {
+            if (!cachedIdentifiers.contains(identifier.type().key(identifier.value()))) return false;
+        }
         return true;
     }
 
     /**
-     * Starts a read on the lookup threads. With {@link #MAX_READS_IN_FLIGHT}
-     * reads running, waits for one of them first, so a slow database slows the
-     * stream instead of queuing reads without bound.
+     * Adds the event's identifiers to the cached set when they resolved into it,
+     * else replaces the cache with the new root and them.
      */
-    private CompletableFuture<StoredRows> startRead(String domainUserid, String userId) {
+    private void cache(String root, List<Identifier> identifiers, String stored, String cached) throws Exception {
+        if (!root.equals(cached)) cachedIdentifiers.clear();
+        if (!root.equals(stored)) cachedRoot.update(root);
+        for (Identifier identifier : identifiers) {
+            cachedIdentifiers.put(identifier.type().key(identifier.value()), true);
+        }
+    }
+
+    /**
+     * Starts a resolution on the lookup threads. With {@link #MAX_READS_IN_FLIGHT}
+     * running, waits for one of them first, so a slow database slows the stream
+     * instead of queuing work without bound.
+     */
+    private CompletableFuture<Resolution> startResolve(List<Identifier> identifiers, String eventId,
+        Instant eventTime) {
         CompletableFuture<?>[] running = readsInFlight
             .values()
             .stream()
@@ -270,45 +345,39 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
 
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return findRows(domainUserid, userId);
+                return graph.resolve(identifiers, eventId, eventTime);
             } catch (SQLException failure) {
                 throw new CompletionException(failure);
             }
         }, lookupExecutor);
     }
 
+    /** A graph resolution that a key's first waiting event needs. */
+    private record InFlight(CompletableFuture<Resolution> read, long pollDelay, long nextPoll) {
+    }
+
     /**
-     * The completed read of the event's identifiers, as the resolver asks for it.
-     * The resolver asks only when {@link IdentityCacheResolver#readFor} says so,
-     * and the stitcher starts the read in that case.
+     * The primary's pool, {@code IDENTITY_LOOKUP_CONCURRENCY} connections. Tests
+     * replace it to run without Postgres.
      */
-    private static MappingLookup readResult(CompletableFuture<StoredRows> read) {
-        return (domainUserid, userId) -> {
-            if (read == null) throw new IllegalStateException("The stitcher asked for a read it did not make");
-            try {
-                return read.join();
-            } catch (CompletionException failure) {
-                if (failure.getCause() instanceof SQLException sqlFailure) throw sqlFailure;
-                throw failure;
-            }
-        };
-    }
-
-    /** A read of {@code identity_graph} that a key's first waiting event needs. */
-    private record InFlight(CompletableFuture<StoredRows> read, long pollDelay, long nextPoll) {
-    }
-
-    /** The store read on a state miss. Tests replace it to run without Postgres. */
     IdentityGraphRepository openIdentityRepository() {
         return IdentityGraphRepository.open(database);
     }
 
     /**
-     * The threads that read {@code identity_graph}, one per pooled connection.
-     * Tests replace it to read on the stream's thread.
+     * The graph in the primary, whose statements wait for Postgres as long as for
+     * a connection (IDS-NFR-05). Tests replace it with one in memory.
+     */
+    GraphStore openGraphStore() {
+        return new PostgresGraphStore(pool.dataSource(), pool.lookupTimeoutMillis());
+    }
+
+    /**
+     * The threads that resolve through the graph, one per pooled connection.
+     * Tests replace it to resolve on the stream's thread.
      */
     Executor openLookupExecutor() {
-        lookupThreads = Executors.newFixedThreadPool(identityRepository.lookupConcurrency(), runnable -> {
+        lookupThreads = Executors.newFixedThreadPool(pool.lookupConcurrency(), runnable -> {
             Thread thread = new Thread(runnable, "identity-lookup");
             thread.setDaemon(true);
             return thread;
@@ -316,34 +385,18 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
         return lookupThreads;
     }
 
-    /** Reads {@code identity_graph}. Tests replace it to serve stored rows. */
-    StoredRows findRows(String domainUserid, String userId) throws SQLException {
-        return identityRepository.findRows(domainUserid, userId);
-    }
-
     /**
-     * The device's structure, read and changed entry by entry in keyed state. A
-     * structure past its TTL reads as empty, also before its timer fires.
+     * The device's cached root, or null. A cache past its TTL reads as empty,
+     * also before its timer fires.
      */
-    private DisjointSetUnion deviceStructure(long now, Context context) throws Exception {
+    private String cachedRoot(long now) throws Exception {
         Long lastWrite = writtenAt.value();
         if (lastWrite != null && now >= lastWrite + STATE_TTL.toMillis()) clearDevice();
-
-        DisjointSetUnion structure = new DisjointSetUnion(new StateBackedMap<>(parentLinks, entryCount),
-            new StateBackedMap<>(rootPriorities, null));
-        DisjointSetUnion stored = valueState.value();
-        if (stored != null) {
-            stored.parentLinks().forEach(structure::link);
-            stored.rootPriorities().forEach(structure::prioritize);
-            valueState.clear();
-            // A device that only fails its reads from now on must still expire.
-            recordWrite(now, context);
-        }
-        return structure;
+        return cachedRoot.value();
     }
 
     /** Moves the device's expiry to {@link #STATE_TTL} from now. */
-    private void recordWrite(long now, Context context) throws Exception {
+    private void recordWrite(long now, ReadOnlyContext context) throws Exception {
         Long lastWrite = writtenAt.value();
         long timer = expiryTimer(now);
         if (lastWrite == null || expiryTimer(lastWrite) != timer) {
@@ -359,12 +412,9 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
     }
 
     private void clearDevice() {
-        parentLinks.clear();
-        rootPriorities.clear();
-        entryCount.clear();
+        cachedRoot.clear();
+        cachedIdentifiers.clear();
         writtenAt.clear();
-        checkedAt.clear();
-        valueState.clear();
     }
 
     @Override
@@ -373,9 +423,9 @@ public class IdentityStitcherFunction extends KeyedProcessFunction<String, Parse
             lookupThreads.shutdownNow();
             lookupThreads = null;
         }
-        if (identityRepository != null) {
-            identityRepository.close();
-            identityRepository = null;
+        if (pool != null) {
+            pool.close();
+            pool = null;
         }
         super.close();
     }

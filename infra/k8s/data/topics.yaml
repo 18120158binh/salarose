@@ -165,3 +165,18 @@ metadata:
 spec:
   partitions: 3
   replicas: 1
+---
+# Merge records of the identity graph, keyed by the retired canon_id. The event
+# parse job writes them and reads them back.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: identity-merges
+  labels:
+    strimzi.io/cluster: cdp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  partitions: 3
+  replicas: 1
