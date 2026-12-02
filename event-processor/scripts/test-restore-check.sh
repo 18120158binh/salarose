@@ -113,6 +113,13 @@ expect "an accepted operator's dropped state passes" "" "$out"
 reject "an accepted operator is not reported" "aaaa1111" "$out"
 out=$(skips event-parse-job other.log)
 expect "another operator's dropped state is reported" "bbbb2222" "$out"
+printf 'x Restoring job 1 from Savepoint\n' >"$repo/none.log"
+if out=$(skips outbox-job none.log); then
+  expect "a log with no skipped state passes" "" "$out"
+  reject "a log with no skipped state prints nothing" "0" "$out"
+else
+  expect "a log with no skipped state exits 0" "exit status 0" "exit status $?: $out"
+fi
 out=$(skips outbox-job accepted.log)
 expect "an acceptance holds only for its own job" "aaaa1111" "$out"
 

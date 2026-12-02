@@ -45,7 +45,8 @@ accepted_operators() {
 unaccepted_skips() {
   local accepted operator
   accepted=$(accepted_operators "$1")
-  grep -o 'Skipping savepoint state for operator [0-9a-f]*' <<<"$2" | awk '{ print $NF }' | sort -u \
+  # Most restores skip nothing, and grep then exits 1, which pipefail would turn into a failure.
+  { grep -o 'Skipping savepoint state for operator [0-9a-f]*' <<<"$2" || true; } | awk '{ print $NF }' | sort -u \
     | while read -r operator; do
       grep -qx "$operator" <<<"$accepted" || echo "$operator"
     done
