@@ -8,7 +8,7 @@ Each record explains one choice that shapes the architecture: the context, the d
 | [0002](0002-key-every-write-by-its-owner.md) | Key every stateful write by its owner | Accepted | 2026-06-23 |
 | [0003](0003-load-rules-through-cdc-and-broadcast-state.md) | Load rules through CDC and broadcast state | Accepted | 2026-06-03 |
 | [0004](0004-compute-metrics-and-decisions-in-one-keyed-job.md) | Compute metrics and decisions in one keyed job | Accepted | 2026-08-07 |
-| [0005](0005-keep-live-state-in-flink.md) | Keep live state in Flink and a durable copy in Postgres | Accepted. Amended by [0052](0052-keep-hot-state-in-flink-and-a-redesigned-projection-in-postgres.md) | 2026-08-07 |
+| [0005](0005-keep-live-state-in-flink.md) | Keep live state in Flink and a durable copy in Postgres | Accepted. Amended by [0052](0052-keep-hot-state-in-flink-and-a-redesigned-projection-in-postgres.md) and [0060](0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md) | 2026-08-07 |
 | [0006](0006-at-least-once-delivery-with-idempotent-writes.md) | At-least-once delivery with idempotent writes | Accepted | 2026-08-21 |
 | [0007](0007-staff-sign-in-through-oidc.md) | Staff sign in through OpenID Connect | Accepted. Superseded in part by [0024](0024-create-staff-at-first-sign-in-with-the-providers-role.md) | 2026-10-14 |
 | [0008](0008-one-trigger-watermark-for-both-producers.md) | One trigger watermark for both producers | Proposed | 2026-10-18 |
@@ -24,7 +24,7 @@ Each record explains one choice that shapes the architecture: the context, the d
 | [0018](0018-offer-several-providers-and-name-the-claim-that-proves-an-email.md) | Offer several providers, and name the claim that proves an email | Proposed. Superseded in part by [0024](0024-create-staff-at-first-sign-in-with-the-providers-role.md) | 2026-10-18 |
 | [0019](0019-keep-schema-sql-the-only-ddl-source.md) | Keep `schema.sql` the only DDL source | Proposed. Superseded in part by [0024](0024-create-staff-at-first-sign-in-with-the-providers-role.md) and [0043](0043-apply-schema-changes-as-migrations-on-every-sync.md) | 2026-10-18 |
 | [0020](0020-read-the-identity-graph-off-the-streams-thread-inside-the-stitcher.md) | Read the identity graph off the stream's thread inside the stitcher | Proposed | 2026-10-18 |
-| [0021](0021-recheck-a-users-rows-to-carry-merges-to-the-users-devices.md) | Recheck a user's rows to carry merges to the user's devices | Proposed | 2026-10-18 |
+| [0021](0021-recheck-a-users-rows-to-carry-merges-to-the-users-devices.md) | Recheck a user's rows to carry merges to the user's devices | Superseded by [0060](0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md) | 2026-10-18 |
 | [0022](0022-version-each-published-graph.md) | Version each published graph and drop triggers decided against an older one | Proposed | 2026-10-19 |
 | [0023](0023-let-admins-link-a-user-to-a-provider-account.md) | Let admins link a user to a provider account | Superseded by [0024](0024-create-staff-at-first-sign-in-with-the-providers-role.md) | 2026-10-20 |
 | [0024](0024-create-staff-at-first-sign-in-with-the-providers-role.md) | Create staff at their first sign-in, with the role the provider gives | Proposed | 2026-10-20 |
@@ -63,5 +63,6 @@ Each record explains one choice that shapes the architecture: the context, the d
 | [0057](0057-run-the-data-ingestion-api-as-its-own-service.md) | Run the data ingestion API as its own service, outside studio | Accepted | 2026-11-17 |
 | [0058](0058-read-recent-analytics-from-postgres-and-history-from-the-lakehouse.md) | Read recent analytics from Postgres and history from the lakehouse | Accepted | 2026-11-17 |
 | [0059](0059-compute-node-stats-as-a-materialized-view-over-hot-and-moved-counts.md) | Compute node stats as a materialized view over the hot and moved counts | Accepted | 2026-11-18 |
+| [0060](0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md) | Store the identity graph in Postgres and cache it in the stitcher | Accepted | 2026-12-02 |
 
 To add a decision, copy [the template](../../_templates/decision.md) to the next free number. Never edit an accepted record to reverse it. Write a new record and set `superseded_by` on the old one.
