@@ -171,6 +171,22 @@ abstract class IdentityGraphScenarios {
     }
 
     @Test
+    void aReplayThatFailedBetweenTwoMergesRepublishesTheFirstAndRecordsTheSecond() throws SQLException {
+        send(id(USER_ID, "u3"));
+        send(id(DOMAIN_USERID, "dA"));
+        send(id(DOMAIN_USERID, "dB"));
+        String eventId = UUID.randomUUID().toString();
+        MergeRecord first = send(eventId, id(USER_ID, "u3"), id(DOMAIN_USERID, "dA")).merges().get(0);
+
+        Resolution replay = send(eventId, id(USER_ID, "u3"), id(DOMAIN_USERID, "dA"), id(DOMAIN_USERID, "dB"));
+
+        assertEquals(List.of(first), replay.republished());
+        assertEquals(1, replay.merges().size());
+        assertEquals(root(DOMAIN_USERID, "dB"), replay.merges().get(0).retiredCanonId());
+        assertEquals(root(USER_ID, "u3"), replay.canonId());
+    }
+
+    @Test
     void aRetiredRootFollowsItsChainToTheLiveRoot() throws SQLException {
         send(id(DOMAIN_USERID, "dA"));
         send(id(DOMAIN_USERID, "dB"));

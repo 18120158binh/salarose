@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import com.cdp.platform.shared.identity.Identifier;
 import com.cdp.platform.shared.identity.IdentifierType;
@@ -84,8 +86,17 @@ final class IdentityGraph {
             if (merge.refused() != null) refusals.add(merge.refused());
             root = merge.root();
         }
-        List<MergeRecord> republished = merges.isEmpty() && ordered.size() > 1
-            ? store.inTransaction(tx -> tx.mergesCausedBy(eventId))
+        // Each merge commits on its own, so a replay can find some of its merges
+        // recorded
+        // and record the rest. Publish the recorded ones again, or a crash between two
+        // merges loses the first from identity-merges.
+        Set<String> recorded = merges.stream().map(MergeRecord::mergeId).collect(Collectors.toSet());
+        List<MergeRecord> republished = ordered.size() > 1
+            ? store
+                .inTransaction(tx -> tx.mergesCausedBy(eventId))
+                .stream()
+                .filter(record -> !recorded.contains(record.mergeId()))
+                .toList()
             : List.of();
         return new Resolution(root, List.copyOf(merges), republished, List.copyOf(refusals));
     }
