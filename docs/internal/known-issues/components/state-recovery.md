@@ -2,7 +2,7 @@
 title: State recovery known issues
 contract: ../../architecture/components/state-recovery.md
 updated: 2026-12-02
-verified_at: a29730c
+verified_at: 94bb994
 ---
 
 # State recovery known issues
@@ -14,7 +14,7 @@ Java paths are relative to `event-processor/src/main/java/com/cdp/platform/`. Ea
 | REC-KI-05 | Risk | No copy of the raw events outlives Kafka's retention | REC-FR-08, REC-FR-13, REC-FR-14, REC-FR-15, REC-NFR-03 |
 | REC-KI-06 | Risk | A push to the deploy branch outside the deploy skill rolls without the checkpoint age check | REC-FR-12 |
 | REC-KI-07 | Risk | The CI restore test restores the base branch's savepoints, not production's | REC-FR-06 |
-| REC-KI-08 | Risk | A deploy refused for an old checkpoint alerts no operator | REC-FR-12 |
+| REC-KI-08 | Risk | A deploy refused because the Flink REST API cannot be read alerts no operator | REC-FR-12 |
 
 ## REC-KI-05. No copy of the raw events outlives Kafka's retention
 
@@ -39,9 +39,9 @@ Tracked in #110.
 - **Evidence.** The `flink-restore` log of PR #176 (run 46809175413) warns for all five jobs and restores from `49c5bc5`.
 - **Fix direction.** The next deploy from this history tags an image whose commit is in the repository, and the check then builds each job's running image again.
 
-## REC-KI-08. A deploy refused for an old checkpoint alerts no operator
+## REC-KI-08. A deploy refused because the Flink REST API cannot be read alerts no operator
 
-- **Symptom.** When the checkpoint age check refuses a rollout, only the person running the deploy learns of it. No alert reaches the on-call operator.
-- **Cause.** `.agents/skills/deploy/scripts/checkpoint_age.py` prints the failing job and exits `1`, and the `deploy` skill tells the user. `infra/k8s/apps/monitoring/pipeline-alerts.yaml` has `FlinkCheckpointsFailing`, which fires on failed checkpoints, but no rule fires on a checkpoint's age or on a refused deploy.
-- **Evidence.** Read from the script, the skill, and the alert rules at `c58e5d4`.
-- **Fix direction.** Add an alert rule on the age of each job's last completed checkpoint, firing above 1 hour, so the condition that refuses a deploy also pages the operator. Or have the gate in REC-KI-06's fix raise an alert when it fails.
+- **Symptom.** When the checkpoint age check refuses a rollout because it cannot read a job's checkpoints, only the person running the deploy learns of it. A refusal for an old checkpoint does reach the operator, through the alert below.
+- **Cause.** `.agents/skills/deploy/scripts/checkpoint_age.py` (`main`, line 83) prints the failing job and exits `1` when the newest completed checkpoint is older than 1 hour, missing, or unreadable, and the `deploy` skill tells the user. `FlinkCheckpointStalled` in `infra/k8s/apps/monitoring/pipeline-alerts.yaml:80` already fires, at `critical`, on a job whose last completed checkpoint is over 5 minutes old or that has none, so the old-checkpoint case pages long before 1 hour. Nothing fires when the REST API itself cannot be read, and nothing records a refused deploy.
+- **Evidence.** Read from the script, the skill, and the alert rules at `94bb994`. Whether `FlinkCheckpointStalled` reaches the on-call operator can only be checked on the cluster.
+- **Fix direction.** Have the gate in REC-KI-06's fix raise an alert when it fails, whatever the reason.

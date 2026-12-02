@@ -1,8 +1,8 @@
 ---
 title: Customer decision known issues
 contract: ../../architecture/components/customer-decision.md
-updated: 2026-11-17
-verified_at: f971ed5a
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Customer decision known issues
@@ -29,8 +29,8 @@ Tracked in #220.
 ## DEC-KI-44. Rules cannot reach an entity key that contains dots
 
 - **Symptom.** Event ingestion puts each entity attached to an event in `event_json` under its schema vendor and name, such as `com.acme/product` (ING-FR-18). A filter, a metric definition, or a catalog attribute that names `com.acme/product.sku` never finds the value, so a condition on it never passes (DEC-FR-08), and a schema gate cannot check it (CAT-FR-15). The [condition language](../../architecture/components/customer-decision.md#condition-language) promises "a dotted path into `event_json`", and the path has no way to say that a dot belongs to a key.
-- **Cause.** Every path parser splits on each `.`, so `com.acme/product.sku` becomes `com`, `acme/product`, and `sku`. In Java: `JsonAttributeResolver.node` in `shared/utils/JsonAttributeResolver.java` (line 47), which `Event.propertyValue` uses for event conditions, metric filters, and `agg_field`, and `CatalogAttribute.normalize` in `shared/models/db/CatalogAttribute.java` (line 61), which feeds the schema gate. In TypeScript: `parseEventAttributePath` in `shared/lib/eventCatalog.ts` (line 66), and `isAtOrUnder` and the rename query in `shared/lib/db.ts`. `JsonAttributeResolver.node` tries the whole path as one key first, so `com.acme/product` alone resolves, but nothing below it does.
-- **Evidence.** Read from the code at `7768d24c`. Not reproduced at runtime.
+- **Cause.** Every path parser splits on each `.`, so `com.acme/product.sku` becomes `com`, `acme/product`, and `sku`. In Java: `JsonAttributeResolver.node` in `shared/utils/JsonAttributeResolver.java` (line 47), which `Event.propertyValue` uses for event conditions, metric filters, and `agg_field`, and `CatalogAttribute.normalize` in `shared/models/db/CatalogAttribute.java` (line 61), which feeds the schema gate. In TypeScript: `parseEventAttributePath` in `shared/lib/eventCatalog.ts` (line 71), and `isAtOrUnder` and the rename query in `shared/lib/db.ts`. `JsonAttributeResolver.node` tries the whole path as one key first, so `com.acme/product` alone resolves, but nothing below it does.
+- **Evidence.** Read from the code at `94bb994`. Not reproduced at runtime.
 - **Fix direction.** The owner decides how rules address event fields: a path syntax that can quote a key, or replacing path-based field access altogether. A path syntax proposal lists every place that parses or builds a path, three syntax options, and the files each touches.
 
 ## DEC-KI-45. Mutations carry no rebuild epoch

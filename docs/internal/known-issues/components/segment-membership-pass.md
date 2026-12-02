@@ -1,8 +1,8 @@
 ---
 title: Segment membership pass known issues
 contract: ../../architecture/components/segment-membership-pass.md
-updated: 2026-11-14
-verified_at: 43060d0
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Segment membership pass known issues

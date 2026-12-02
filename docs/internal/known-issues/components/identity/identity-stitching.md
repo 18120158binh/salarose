@@ -1,8 +1,8 @@
 ---
 title: Identity stitching known issues
 contract: ../../../architecture/components/identity/identity-stitching.md
-updated: 2026-10-18
-verified_at: f6da8d8c
+updated: 2026-12-02
+verified_at: 94bb994
 ---
 
 # Identity stitching known issues
