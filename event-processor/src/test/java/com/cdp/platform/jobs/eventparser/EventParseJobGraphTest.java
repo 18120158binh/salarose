@@ -94,15 +94,15 @@ class EventParseJobGraphTest {
      * DataStream function, so a savepoint from then restores their state. The
      * values were read from the job graph of both versions at parallelism 2. The
      * stitcher is left out: it took a new id with the identity graph, so a restore
-     * with allowNonRestoredState drops its old state.
+     * with allowNonRestoredState drops its old state. The identity_graph sink is
+     * gone: its writer kept no state, so a savepoint holds nothing for it.
      */
     @Test
     void theStatefulOperatorsKeepTheirIdsAcrossTheTypedParser() {
         Map<String, String> expected = new TreeMap<>(Map
             .of("snowplow-good-source", "cbc357ccb763df2852fee8c4fc7d55f2", "catalog-events-source",
                 "3eb22acf4dcb1565771c82c6c474f37c", "catalog-attributes-source", "8d4adc0f5c5f12c9da46d733d6bce264",
-                "catalog-schema-gate", "2660f294e5ff6612d136e35a8fffb3fc", "postgres-identity-graph-sink",
-                "e27ff1663b1c135df20a7acaa188e3a6"));
+                "catalog-schema-gate", "2660f294e5ff6612d136e35a8fffb3fc"));
         Configuration settings = new Configuration();
         settings.set(CoreOptions.DEFAULT_PARALLELISM, 2);
         JobGraph job = EventParseJob.buildPipeline(DATABASE, settings).getStreamGraph().getJobGraph();
@@ -121,6 +121,19 @@ class EventParseJobGraphTest {
                     .toHexString()));
 
         assertEquals(expected, actual);
+    }
+
+    @Test
+    void theJobNoLongerWritesIdentityGraph() {
+        Configuration settings = new Configuration();
+        settings.set(CoreOptions.DEFAULT_PARALLELISM, 2);
+        JobGraph job = EventParseJob.buildPipeline(DATABASE, settings).getStreamGraph().getJobGraph();
+
+        assertTrue(job
+            .getVerticesSortedTopologicallyFromSources()
+            .stream()
+            .flatMap(vertex -> vertex.getOperatorIDs().stream())
+            .noneMatch(operator -> "postgres-identity-graph-sink".equals(operator.getUserDefinedOperatorUid())));
     }
 
     @Test

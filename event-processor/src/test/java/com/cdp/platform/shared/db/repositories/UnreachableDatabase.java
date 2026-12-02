@@ -22,7 +22,7 @@ public final class UnreachableDatabase extends HikariDataSource {
         return new UserMetricRepository(new UnreachableDatabase());
     }
 
-    /** An {@code identity_graph} repository whose every read fails. */
+    /** An identity graph pool whose every connection fails. */
     public static IdentityGraphRepository identityGraph() {
         return new IdentityGraphRepository(new UnreachableDatabase());
     }

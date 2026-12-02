@@ -40,8 +40,8 @@ final class ValidationStats {
     }
 
     /**
-     * The share of the file's distinct customer keys that {@code identity_graph}
-     * holds, or null with none.
+     * The share of the file's distinct customer keys that
+     * {@code identity_identifiers} holds as a {@code user_id}, or null with none.
      */
     Double matchRate() {
         return distinctKeys == 0 ? null : (double) matchedKeys / distinctKeys;

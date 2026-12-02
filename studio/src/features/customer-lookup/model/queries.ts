@@ -12,7 +12,7 @@ export type Shown<T> = { readonly rows: readonly T[]; readonly more: number }
 
 export type PersonSummary = {
   readonly canonId: string
-  /** The user id of the identity with the newest `updated_at` among those with one. */
+  /** The user id the person's identity set holds, if any. A set holds at most one. */
   readonly newestUserId: string | null
   readonly devices: number
   readonly firstSeen: number | null
@@ -37,41 +37,50 @@ export type MetricRow = {
 
 const epochMs = (column: string) => `(extract(epoch FROM ${column}) * 1000)::bigint`
 
-// The newest user id walks idx_ig_canon_latest. The aggregates read idx_ig_canon.
+// Every read of identity_identifiers here walks its primary key (identifier_type, identifier_value) or
+// idx_identity_identifiers_canon (canon_id, identifier_type). Its updated_at moves only when a merge
+// moves the identifier, so last seen is the person's latest new identifier or merge, not their latest event.
 function summarySql(canon: string): string {
   return `SELECT
-  (SELECT count(*)::int FROM identity_graph g WHERE g.canon_id = ${canon}) AS devices,
-  (SELECT ${epochMs('min(g.created_at)')} FROM identity_graph g WHERE g.canon_id = ${canon}) AS first_seen,
-  (SELECT ${epochMs('max(g.updated_at)')} FROM identity_graph g WHERE g.canon_id = ${canon}) AS last_seen,
-  (SELECT g.user_id FROM identity_graph g WHERE g.canon_id = ${canon} AND g.user_id IS NOT NULL
-   ORDER BY g.updated_at DESC NULLS LAST, g.domain_userid DESC LIMIT 1) AS newest_user_id`
+  (SELECT count(*)::int FROM identity_identifiers i WHERE i.canon_id = ${canon} AND i.identifier_type = 'domain_userid') AS devices,
+  (SELECT ${epochMs('min(i.created_at)')} FROM identity_identifiers i WHERE i.canon_id = ${canon}) AS first_seen,
+  (SELECT ${epochMs('max(i.updated_at)')} FROM identity_identifiers i WHERE i.canon_id = ${canon}) AS last_seen,
+  (SELECT i.identifier_value FROM identity_identifiers i WHERE i.canon_id = ${canon} AND i.identifier_type = 'user_id'
+   ORDER BY i.updated_at DESC, i.identifier_value LIMIT 1) AS newest_user_id`
 }
 
 /**
- * CUS-FR-01, CUS-FR-11. Each match reads one index: the primary key for the device id,
- * idx_ig_user_latest for the user id and its contact forms, idx_ig_canon for a person id in identity_graph, and the primary keys of
- * user_campaign_state_transitions and user_metrics, which start with canon_id.
+ * CUS-FR-01, CUS-FR-11. A retired person id finds the person its merges lead to (IDG-FR-05). Each match reads one index: the primary key of identity_identifiers for the
+ * device id and for the user id and its contact forms, idx_identity_identifiers_canon for a person id,
+ * and the primary keys of user_campaign_state_transitions and user_metrics, which start with canon_id.
  */
 export function searchQuery(search: SearchText): SqlQuery {
   return {
-    text: `WITH hits AS (
-  SELECT canon_id FROM identity_graph WHERE domain_userid = $1
-  UNION SELECT canon_id FROM identity_graph WHERE user_id = ANY($2::varchar[])
-  UNION (SELECT canon_id FROM identity_graph WHERE canon_id = $1 LIMIT 1)
+    text: `WITH RECURSIVE chain AS (
+  SELECT canon_id, retired_into FROM identity_sets WHERE canon_id = $1 AND retired_into IS NOT NULL
+  UNION ALL SELECT s.canon_id, s.retired_into FROM identity_sets s JOIN chain c ON s.canon_id = c.retired_into
+), hits AS (
+  SELECT canon_id FROM identity_identifiers WHERE identifier_type = 'domain_userid' AND identifier_value = $1
+  UNION SELECT canon_id FROM identity_identifiers WHERE identifier_type = 'user_id' AND identifier_value = ANY($2::text[])
+  UNION (SELECT canon_id FROM identity_identifiers WHERE canon_id = $1 LIMIT 1)
   UNION (SELECT canon_id FROM user_campaign_state_transitions WHERE canon_id = $1 LIMIT 1)
   UNION (SELECT canon_id FROM user_metrics WHERE canon_id = $1 LIMIT 1)
+  UNION SELECT canon_id FROM chain WHERE retired_into IS NULL
 )
 SELECT h.canon_id, s.devices, s.first_seen, s.last_seen, s.newest_user_id
 FROM hits h CROSS JOIN LATERAL (${summarySql('h.canon_id')}) s
 WHERE h.canon_id <> ''
+  AND NOT EXISTS (SELECT 1 FROM identity_sets r WHERE r.canon_id = h.canon_id AND r.retired_into IS NOT NULL)
 ORDER BY s.last_seen DESC NULLS LAST, h.canon_id`,
     values: [search.exact, search.userIds],
   }
 }
 
+// A person may hold a user id and no device, so any identifier makes them known.
 export function personQuery(canonId: string): SqlQuery {
   return {
     text: `SELECT s.*,
+  EXISTS (SELECT 1 FROM identity_identifiers WHERE canon_id = $1) AS has_identifiers,
   EXISTS (SELECT 1 FROM user_campaign_state_transitions WHERE canon_id = $1) AS has_entries,
   EXISTS (SELECT 1 FROM user_metrics WHERE canon_id = $1) AS has_metrics
 FROM (${summarySql('$1')}) s`,
@@ -79,12 +88,19 @@ FROM (${summarySql('$1')}) s`,
   }
 }
 
+/**
+ * The person's devices, each shown with the user id of their set: the graph keeps no pairing of a
+ * device with the user id it was seen with, and a set holds at most one user id (decision 0050).
+ */
 export function identitiesQuery(canonId: string): SqlQuery {
   return {
-    text: `SELECT domain_userid, user_id, ${epochMs('created_at')} AS first_seen, ${epochMs('updated_at')} AS last_seen,
+    text: `SELECT d.identifier_value AS domain_userid,
+  (SELECT u.identifier_value FROM identity_identifiers u WHERE u.canon_id = $1 AND u.identifier_type = 'user_id'
+   ORDER BY u.updated_at DESC, u.identifier_value LIMIT 1) AS user_id,
+  ${epochMs('d.created_at')} AS first_seen, ${epochMs('d.updated_at')} AS last_seen,
   count(*) OVER ()::int AS total
-FROM identity_graph WHERE canon_id = $1
-ORDER BY updated_at DESC NULLS LAST, domain_userid
+FROM identity_identifiers d WHERE d.canon_id = $1 AND d.identifier_type = 'domain_userid'
+ORDER BY d.updated_at DESC, d.identifier_value
 LIMIT ${PAGE_SIZE}`,
     values: [canonId],
   }
@@ -175,7 +191,7 @@ export function parsePerson(rows: readonly Row[], canonId: string): PersonSummar
   const [row] = rows
   if (row === undefined) return null
   const summary = parseSummary(row, canonId)
-  return summary.devices > 0 || row.has_entries === true || row.has_metrics === true ? summary : null
+  return row.has_identifiers === true || row.has_entries === true || row.has_metrics === true ? summary : null
 }
 
 export function parseIdentities(rows: readonly Row[]): Shown<Identity> {

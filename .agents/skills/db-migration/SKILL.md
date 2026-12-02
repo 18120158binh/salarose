@@ -57,7 +57,7 @@ For a rename, release 1 adds the new column and the code writes both. Release 2 
 Every session has `lock_timeout = 5s` and `statement_timeout = 15min` (MIG-FR-11). An `ALTER TABLE` that waits for its `ACCESS EXCLUSIVE` lock queues every later query on that table behind it, so the Job fails fast instead. The Job retries twice, and the next sync tries again.
 
 - Keep each transactional file short. One `ALTER TABLE` per hot table per file is easiest to retry.
-- The hot tables are `user_campaign_state_transitions`, `identity_graph`, and `user_metrics`. The Flink jobs write them all the time.
+- The hot tables are `user_campaign_state_transitions`, `user_metrics`, and the identity graph tables `identity_identifiers`, `identity_sets`, and `identity_merges`. The Flink jobs write them all the time.
 - For a long backfill, update in batches by key range, or raise the timeout for that file only, with `SET LOCAL statement_timeout = '1h';` at its top. Flyway runs every pending file on one connection, and a plain `SET` outlasts its transaction, so it would carry into every later file of the run. `SET LOCAL` ends with the file's transaction. CI checks that a later file still sees 15 minutes.
 - Never raise `lock_timeout` in a transactional file. The one exception is a `CONCURRENTLY` file, in section 4.
 

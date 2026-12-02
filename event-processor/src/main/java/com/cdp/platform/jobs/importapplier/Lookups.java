@@ -16,7 +16,8 @@ interface Lookups {
     }
 
     /**
-     * How many of the keys {@code identity_graph} holds as a {@code user_id},
+     * How many of the keys {@code identity_identifiers} holds as a
+     * {@code user_id},
      * compared exactly.
      */
     int matchedUserIds(List<String> customerKeys);

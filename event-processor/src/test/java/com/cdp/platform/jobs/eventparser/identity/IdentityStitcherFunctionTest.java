@@ -27,7 +27,6 @@ import com.cdp.platform.shared.db.repositories.UnreachableDatabase;
 import com.cdp.platform.shared.identity.Identifier;
 import com.cdp.platform.shared.identity.MergeRecord;
 import com.cdp.platform.shared.models.ParsedEvent;
-import com.cdp.platform.shared.models.db.IdentityGraphRow;
 
 import static com.cdp.platform.shared.identity.IdentifierType.DOMAIN_USERID;
 import static com.cdp.platform.shared.identity.IdentifierType.USER_ID;
@@ -101,7 +100,6 @@ class IdentityStitcherFunctionTest {
 
             assertEquals(beforeNext, store.calls);
             assertEquals(List.of(deviceRoot("dA"), root("u1")), canonIds(harness));
-            assertEquals(new IdentityGraphRow("dA", null, root("u1")), lastRow(harness));
         }
     }
 
@@ -188,7 +186,6 @@ class IdentityStitcherFunctionTest {
             assertTrue(store.calls > afterFirst);
             assertEquals(0, harness.numKeyedStateEntries());
             assertEquals(List.of(root("u1"), root("u1")), canonIds(harness));
-            assertTrue(sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).isEmpty());
         }
     }
 
@@ -261,7 +258,6 @@ class IdentityStitcherFunctionTest {
         CountingStore store = new CountingStore();
         try (var harness = start(new InMemory(store, false))) {
             send(harness, "d1", null);
-            int rowsBefore = sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).size();
             store.failing = true;
             send(harness, "d1", "u2");
             send(harness, "d2", null);
@@ -271,7 +267,6 @@ class IdentityStitcherFunctionTest {
             assertEquals(List.of(deviceRoot("d1"), root("u2"), deviceRoot("d2"), deviceRoot("d1")),
                 canonIds(harness));
             assertTrue(sideOutput(harness, IdentityStitcherFunction.MERGES).isEmpty());
-            assertEquals(rowsBefore, sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).size());
             assertTrue(store.graph.identifiers().containsKey(new Identifier(DOMAIN_USERID, "d1")));
             assertFalse(store.graph.identifiers().containsKey(new Identifier(USER_ID, "u2")));
         }
@@ -374,11 +369,6 @@ class IdentityStitcherFunctionTest {
         OutputTag<T> tag) {
         var records = harness.getSideOutput(tag);
         return records == null ? List.of() : records.stream().map(StreamRecord::getValue).toList();
-    }
-
-    private static IdentityGraphRow lastRow(
-        KeyedTwoInputStreamOperatorTestHarness<String, ParsedEvent, MergeRecord, ParsedEvent> harness) {
-        return sideOutput(harness, IdentityStitcherFunction.DEVICE_MAPPINGS).getLast();
     }
 
     static String root(String userId) {

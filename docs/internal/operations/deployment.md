@@ -46,13 +46,22 @@ The shade plugin writes `event-processor/dependency-reduced-pom.xml` on every pa
 
 A first deploy creates the database from the migrations, starts every job without a savepoint, and needs none of the notes below. They describe changes between versions for a deployment that already runs. A note older than [Schema migrations on every sync](#schema-migrations-on-every-sync) may give SQL to run by hand. From that note on, a schema change ships as a migration, and its note says only what the migration changes and whether it is an expand or a contract step.
 
+### Readers off identity_graph
+
+Profile lookups in the customer decision and outbox jobs, the import applier's match rate, the segment membership pass, and studio's customer lookup now read `identity_identifiers`. The event parse job no longer writes `identity_graph`. The table and its indexes stay until a later migration drops them; this release adds no migration. Deploy it after [Stitching through the identity graph](#stitching-through-the-identity-graph), so the graph tables already hold the identifiers.
+
+- Restore the event parse job from its last savepoint as usual. The `identity_graph` sink, uid `postgres-identity-graph-sink`, is gone. Its writer kept no state, so the savepoint should hold none for it. If Flink refuses the savepoint for that operator, restore with `allowNonRestoredState`. This is inferred from the code, not run.
+- `JDBC_BATCH_INTERVAL` is no longer read. Remove it from the job's environment when convenient.
+- A person whose identifiers the graph has not seen yet, such as a device idle since the graph started, has no `identity_identifiers` row. Their profile lookup by `canon_id`, the match rate, and customer lookup miss them until the device's next event resolves through the graph.
+- Last seen in customer lookup now moves only when a person gains an identifier or a merge moves one, not on every event ([CUS-KI-12](../known-issues/features/customer-lookup.md)).
+
 ### Stitching through the identity graph
 
 The event parse job now resolves every event through the identity graph tables, writes each merge record to the topic `identity-merges` (`KAFKA_IDENTITY_MERGES_TOPIC`), and reads the topic back. Only this job changes. `IDENTITY_RECHECK_INTERVAL` is gone.
 
 - Create `identity-merges` before the job starts. `infra/k8s/data/topics.yaml` declares it.
 - Restore from the last savepoint with `allowNonRestoredState`. The stitcher runs under a new operator id, `identity-stitcher-graph`, so Flink does not map the old `identity-stitcher` state onto it, and `allowNonRestoredState` drops that state. The old state was written with a serializer this version no longer has, so it could not be read anyway. The other operators keep their ids and restore as usual. Starting without a savepoint also works: every device then reads the graph once, and the graph tables start empty ([decision 0060](../architecture/decisions/0060-store-the-identity-graph-in-postgres-and-cache-it-in-the-stitcher.md)). This is inferred from the code, not run.
-- `identity_graph` is still written, now only when a device resolves through the graph or its `canon_id` moves to a merge winner.
+- `identity_graph` is still written, now only when a device resolves through the graph or its `canon_id` moves to a merge winner. [Readers off identity_graph](#readers-off-identity_graph) stops that write.
 
 ### Schema migrations on every sync
 

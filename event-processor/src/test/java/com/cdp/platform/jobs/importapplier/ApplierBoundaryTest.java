@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
  * DIM-FR-26 and DIM-FR-27 hold by construction: the applier has no Kafka
  * producer, so no import reaches {@code journey-engine-matched-events}, and
  * the tables it names are the import store's, the run and dataset tables, and
- * {@code identity_graph}, which it only reads for the match rate.
+ * {@code identity_identifiers}, which it only reads for the match rate.
  */
 class ApplierBoundaryTest {
 
@@ -57,11 +57,11 @@ class ApplierBoundaryTest {
                 named.add(table.group(1));
         }
         assertEquals(Set
-            .of("IdentityGraphTable", "ImportIdentifiersTable", "ImportProfilesTable", "ImportRecordTypesTable",
+            .of("IdentityIdentifiersTable", "ImportIdentifiersTable", "ImportProfilesTable", "ImportRecordTypesTable",
                 "ImportRecordsTable", "ImportRunCommitsTable", "ImportRunsTable", "PersonTombstonesTable"),
             named);
         String lookups = Files.readString(SOURCES.resolve("PostgresLookups.java"));
         assertTrue(!lookups.contains("INSERT") && !lookups.contains("UPDATE") && !lookups.contains("DELETE"),
-            "the class that names identity_graph only reads");
+            "the class that names identity_identifiers only reads");
     }
 }

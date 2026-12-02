@@ -38,7 +38,6 @@ import com.cdp.platform.shared.identity.IdentifierType;
 import com.cdp.platform.shared.identity.MergeRecord;
 import com.cdp.platform.shared.identity.MergeRecordSchema;
 import com.cdp.platform.shared.models.ParsedEvent;
-import com.cdp.platform.shared.models.db.IdentityGraphRow;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,13 +51,6 @@ import org.slf4j.LoggerFactory;
 public class IdentityStitcherFunction
     extends
         KeyedBroadcastProcessFunction<String, ParsedEvent, MergeRecord, ParsedEvent> {
-
-    /**
-     * The {@code identity_graph} row of each event with a {@code domain_userid}
-     * whose resolution can change the row.
-     */
-    public static final OutputTag<IdentityGraphRow> DEVICE_MAPPINGS = new OutputTag<>("identity-graph-rows",
-        TypeInformation.of(IdentityGraphRow.class));
 
     /** Each merge the graph recorded or found recorded for a replayed event. */
     public static final OutputTag<MergeRecord> MERGES = new OutputTag<>("identity-merges", MergeRecordSchema.TYPE);
@@ -226,10 +218,7 @@ public class IdentityStitcherFunction
         if (completed == null && cached != null && allCached(identifiers)) {
             // IDS-NFR-03: the cache lives 7 days past the device's last event.
             recordWrite(now, context);
-            if (!cached.equals(stored)) {
-                cachedRoot.update(cached);
-                context.output(DEVICE_MAPPINGS, new IdentityGraphRow(value.domainUserid(), value.userId(), cached));
-            }
+            if (!cached.equals(stored)) cachedRoot.update(cached);
             out.collect(value.withCanonId(cached));
             return true;
         }
@@ -272,7 +261,6 @@ public class IdentityStitcherFunction
             // cache would resolve it wrongly. The next event reads the graph again.
             if (resolution.refusals().isEmpty()) cache(root, identifiers, stored, cached);
             recordWrite(now, context);
-            context.output(DEVICE_MAPPINGS, new IdentityGraphRow(value.domainUserid(), value.userId(), root));
         }
         out.collect(value.withCanonId(root));
         return true;

@@ -7,7 +7,7 @@ implementation: partial
 area: event-processor
 tags: [identity, graph, merge, state]
 created: 2026-10-21
-updated: 2026-11-14
+updated: 2026-12-02
 version: 1.0
 known_issues: ../../../known-issues/components/identity/identity-graph.md
 ---
@@ -125,7 +125,7 @@ A lookup by a retired `canon_id` follows the chain to the end and returns the cu
 |---|---|---|
 | In | Resolution requests from [identity stitching](identity-stitching.md) | The normalized identifiers of one event, and its `event_id` and event time |
 | Out | The `canon_id` for a request | UUID string, or null for an event with no identifier |
-| Read and write | Identity graph tables | One row per identifier: type, value, `canon_id`. One row per merge record. They replace `identity_graph`, which holds one row per `domain_userid`. The decision record that chooses the storage names the tables. |
+| Read and write | Identity graph tables | One row per identifier: type, value, `canon_id`. One row per merge record. They replace `identity_graph`, which held one row per `domain_userid` and is no longer written. The decision record that chooses the storage names the tables. |
 | Out | Kafka `identity-merges` | One message per merge record. [Identity merges](identity-merges.md#interfaces) defines the key and the message. |
 
 ## Failure handling

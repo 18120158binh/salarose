@@ -1,7 +1,7 @@
 ---
 title: Customer lookup known issues
 contract: ../../features/customer-lookup.md
-updated: 2026-11-17
+updated: 2026-12-02
 verified_at: 8de15919
 ---
 
@@ -21,6 +21,7 @@ Studio paths are relative to `studio/`.
 | CUS-KI-08 | Missing | The profile shows no identifiers by type and no merge history | CUS-FR-42 |
 | CUS-KI-10 | Missing | The profile shows no imported attributes, and an imported-only customer has no profile | CUS-FR-40, CUS-FR-41 |
 | CUS-KI-11 | Risk | Messages received and Journeys read only the hot transitions table | CUS-FR-43 |
+| CUS-KI-12 | Gap | Last seen moves only on a new identifier or a merge, not on each event | CUS-FR-02, CUS-FR-04, CUS-FR-05 |
 
 ## CUS-KI-01. No command palette entry starts a search
 
@@ -32,14 +33,14 @@ Studio paths are relative to `studio/`.
 ## CUS-KI-02. Search and profile latency are not measured
 
 - **Symptom.** Nobody has timed a search or a profile region on the deployed database, or read the search plan, so CUS-NFR-01 and CUS-NFR-02 are unverified.
-- **Cause.** Each region's reads run through `readOnly(5000)` in `src/features/customer-lookup/model/server.ts`, and each search match is written to read one index (`src/features/customer-lookup/model/queries.ts`). One known gap: the newest user id orders by `updated_at DESC NULLS LAST`, which does not match `idx_ig_canon_latest (canon_id, updated_at DESC)`, so Postgres sorts that person's identity rows. The cost per person is small.
+- **Cause.** Each region's reads run through `readOnly(5000)` in `src/features/customer-lookup/model/server.ts`, and each search match is written to read one index (`src/features/customer-lookup/model/queries.ts`). The reads of `identity_identifiers` use its primary key or `idx_identity_identifiers_canon (canon_id, identifier_type)`, which holds no timestamps, so first seen, last seen, and the identities order read the heap rows of one person. The cost per person is small.
 - **Evidence.** Read from the code. Not measured.
 - **Fix direction.** Phase 1 verification (V2-19) runs EXPLAIN and times p95 for a person with 1,000 transitions on the cluster.
 
 ## CUS-KI-03. No search by imported email, phone, or part of a name
 
 - **Symptom.** The search box finds ids only. An email or a phone finds a person only when it is their user id, matched in its lower-case or `+84` and leading-0 forms. A name finds nobody, so `Lan` does not find Nguyễn Thị Lan. The Email and Phone columns of the result list are empty, and the hint under the box says name search starts once customer lists are imported.
-- **Cause.** `customer_attributes` does not exist yet. `searchQuery` in `src/features/customer-lookup/model/queries.ts` reads `identity_graph`, `user_campaign_state_transitions`, and `user_metrics` only, and `searchText` in `src/features/customer-lookup/model/search.ts` builds the user id forms.
+- **Cause.** `customer_attributes` does not exist yet. `searchQuery` in `src/features/customer-lookup/model/queries.ts` reads `identity_identifiers`, `user_campaign_state_transitions`, and `user_metrics` only, and `searchText` in `src/features/customer-lookup/model/search.ts` builds the user id forms.
 - **Evidence.** Read from `infra/db/schema.sql` and the code.
 - **Fix direction.** Once data import stores `customer_attributes`, match the same contact forms against the imported email and phone, and a name as a substring without case or diacritics, with an index per match so CUS-NFR-01 holds. A substring match needs a trigram index. Return only masked values, fill the Email and Phone columns, and restore the board's name sentence in the hints. Wait for the owner's answer on which attribute is the name.
 
@@ -81,9 +82,9 @@ Studio paths are relative to `studio/`.
 ## CUS-KI-08. The profile shows no identifiers by type and no merge history
 
 - **Symptom.** The profile lists devices and accounts, but no email or phone identifiers and no merge records.
-- **Cause.** The identity graph is not built. Typed identifiers and merge records do not exist, and `identity_graph` holds one row per `domain_userid`. The contract added the view on 2026-11-14 ([decision 0050](../../architecture/decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md)).
+- **Cause.** The identity graph stores typed identifiers in `identity_identifiers` and merge records in `identity_merges`, but the profile reads only the `domain_userid` and `user_id` rows, and no query reads `identity_merges`. Identity stitching passes no email or phone to the graph yet (IDG-KI-02). The contract added the view on 2026-11-14 ([decision 0050](../../architecture/decisions/0050-one-account-per-person-no-unmerge-and-a-5-second-merge-bound.md)).
 - **Evidence.** Read from the contract of the [identity graph](../../architecture/components/identity/identity-graph.md) and its known issues.
-- **Fix direction.** Build the view when the identity graph stores typed identifiers and merge records.
+- **Fix direction.** Build the view on `identity_identifiers` and `identity_merges`, with email and phone masked on the server.
 
 ## CUS-KI-11. Messages received and Journeys read only the hot transitions table
 
@@ -91,3 +92,10 @@ Studio paths are relative to `studio/`.
 - **Cause.** `src/features/customer-lookup/model/queries.ts` and `messages.ts` read `user_campaign_state_transitions` only. No lakehouse exists to read.
 - **Evidence.** Read from the code at `fe53fe6`.
 - **Fix direction.** Once the lakehouse sink lands, read the person's rows in `transition_history` below the move boundary through Athena, and combine them with the hot read, by [Read across both stores](../../architecture/components/lakehouse.md#read-across-both-stores).
+
+## CUS-KI-12. Last seen moves only on a new identifier or a merge, not on each event
+
+- **Symptom.** Last seen in the result list, the header, and the identities table can be days or months old for a person active today. The result list orders several people by it, so the order is by latest new identifier or merge, not latest activity.
+- **Cause.** `identity_graph.updated_at` changed at every event that resolved through the graph. Its replacement, `identity_identifiers.updated_at`, changes only when an identifier is added or a merge moves it. `src/features/customer-lookup/model/queries.ts` reads it for last seen because no other table records a person's latest event.
+- **Evidence.** Read from `infra/db/schema.sql` and the code.
+- **Fix direction.** Needs the owner's choice: read last seen from the store of a person's events once it exists (CUS-KI-04); take the latest of the person's `user_campaign_state_transitions.event_timestamp` and `user_metrics.series_clock`, which misses events no journey or metric counts; or change the contract to say "last identity change".

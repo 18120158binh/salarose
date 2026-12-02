@@ -20,7 +20,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The main Postgres tables the pass touches, in memory: {@code segments},
- * {@code customer_attributes}, the {@code user_id}s of {@code identity_graph},
+ * {@code customer_attributes}, the {@code user_id}s of
+ * {@code identity_identifiers},
  * {@code import_metric_passes}, {@code segment_import_members}, and
  * {@code segment_membership_passes}.
  */

@@ -20,7 +20,7 @@ import com.zaxxer.hikari.HikariDataSource;
 /**
  * A {@code customer_profiles} table in memory that can go down like Postgres.
  * It holds a city per {@code cdp_uuid}, and the {@code user_id} that
- * {@code identity_graph} holds per {@code canon_id}, and answers only the
+ * {@code identity_identifiers} holds per {@code canon_id}, and answers only the
  * profile lookup and the lookup of that {@code user_id}. It also holds
  * {@code customer_attributes} rows, and answers the lookup that reads a profile
  * with them.
@@ -85,7 +85,7 @@ final class ProfileDatabase extends HikariDataSource {
 
     private PreparedStatement prepare(String sql) {
         statements.add(sql);
-        if (sql.contains(IdentityGraphTable.TABLE_NAME)) return statement(this::identityRows);
+        if (sql.contains(IdentityIdentifiersTable.TABLE_NAME)) return statement(this::identityRows);
         if (sql.contains(CustomerAttributesTable.TABLE_NAME)) return statement(id -> rowsWithImported(sql, id));
         return statement(this::rows);
     }

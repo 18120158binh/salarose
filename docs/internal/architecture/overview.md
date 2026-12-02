@@ -161,7 +161,7 @@ sequenceDiagram
 	participant X as Sender
 	T->>C: 1. HTTP hit
 	C->>P: 2. snowplow-good
-	P->>DB: 3. Stitch identity (identity_graph)
+	P->>DB: 3. Stitch identity (identity graph tables)
 	P->>D: 4. snowplow-parsed, keyed by canon_id
 	D->>D: 5. Update metrics, match active nodes
 	D->>W: 6. customer-profile-mutations
@@ -184,7 +184,7 @@ sequenceDiagram
 ```mermaid
 flowchart LR
 	collector[Collector] -->|snowplow-good| parse[Event parse]
-	parse <-->|identity_graph| pg[(Postgres)]
+	parse <-->|identity graph tables| pg[(Postgres)]
 	parse -->|snowplow-parsed| decision[Customer decision]
 	pg -->|CDC: campaigns, nodes, metric definitions| decision
 	decision -->|customer-profile-mutations| writer[Profile writer]
