@@ -156,6 +156,7 @@ resource "local_file" "env_properties" {
   content         = <<-EOT
     IP_DASHED=${local.ip_dashed}
     BUCKET=${local.bucket}
+    SAVEPOINT_BUCKET=${local.savepoint_bucket}
     COGNITO_POOL_ID=${aws_cognito_user_pool.studio.id}
     COGNITO_CLIENT_ID=${aws_cognito_user_pool_client.studio[0].id}
     ACCOUNT_ID=${local.account_id}

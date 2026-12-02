@@ -88,8 +88,19 @@ replacements:
           kind: FlinkDeployment
         fieldPaths:
           - spec.flinkConfiguration.[execution.checkpointing.dir]
-          - spec.flinkConfiguration.[execution.checkpointing.savepoint-dir]
           - spec.flinkConfiguration.[high-availability.storageDir]
+        options:
+          delimiter: /
+          index: 2
+  - source:
+      kind: ConfigMap
+      name: aws-free-plan-env
+      fieldPath: data.SAVEPOINT_BUCKET
+    targets:
+      - select:
+          kind: FlinkDeployment
+        fieldPaths:
+          - spec.flinkConfiguration.[execution.checkpointing.savepoint-dir]
         options:
           delimiter: /
           index: 2
